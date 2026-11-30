@@ -1,8 +1,11 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { AuthError, registerUser, verifyLogin } from '#lib/server/auth.ts';
-import { createCampaign, listCampaigns } from '#lib/server/campaigns.ts';
+import { seated } from '#lib/server/bridge.ts';
+import { createCampaign, deleteCampaign, listCampaigns } from '#lib/server/campaigns.ts';
 import { getDb } from '#lib/server/db.ts';
 import { endSession, safeNext, startSession } from '#lib/server/session.ts';
+import { dropImages } from '#lib/server/tiles.ts';
+import { ActionError, ERROR_STATUS } from '#lib/server/world.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
@@ -79,6 +82,28 @@ export const actions: Actions = {
 			return fail(400, { form: 'create', username: '', message: (err as Error).message });
 		}
 		redirect(303, `/c/${campaign.id}`);
+	},
+
+	/** Deletes a campaign for good, with its pictures. The GM's, and asked about first. */
+	delete: async (event) => {
+		const user = event.locals.user;
+		if (!user) return fail(401, { form: 'delete', username: '', message: 'Log in first.' });
+		const form = await event.request.formData();
+		let gone;
+		try {
+			gone = deleteCampaign(getDb(), user, form.get('id'));
+		} catch (err) {
+			if (!(err instanceof ActionError)) throw err;
+			return fail(ERROR_STATUS[err.code], { form: 'delete', username: '', message: err.message });
+		}
+		// Whoever is at its table is shown out: there is nothing left to look at.
+		await seated(
+			String(form.get('id')),
+			gone.people.map((id) => ({ id, name: null }))
+		);
+		// Its pictures were nobody else's. One that won't go is left with a warning.
+		await dropImages(gone.files);
+		return { form: 'delete', username: '', message: '', deleted: gone.name };
 	},
 
 	logout: async (event) => {

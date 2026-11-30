@@ -84,9 +84,10 @@ bun run start:lan
 That serves the app on `PORT` from `.env`, the same port as in development. Everything is stored in
 `data/`: the database and the pictures in the gallery.
 
-One campaign can be taken out as a single file, and put back in: **Export** beside a
+One campaign can be taken out as a single file, and put back in: the export button beside a
 campaign of yours on the first page downloads it, and **Import a campaign from a file**
 under them makes a new campaign out of such a file. See [A campaign in one file](#a-campaign-in-one-file).
+The bin beside it deletes the campaign: see [Deleting a campaign](#deleting-a-campaign).
 
 The app makes no backups of its own: that is left to the machine it runs on. What can't
 be made again is the database, `data/odyssey.db`, and the pictures as they were uploaded,
@@ -277,7 +278,7 @@ Who a player is, is their browser: see [Known limits](#known-limits).
 
 ### A campaign in one file
 
-**Export**, beside a campaign you run on the first page, downloads all of it as one
+The export button, beside a campaign you run on the first page, downloads all of it as one
 file: every map, region, marker, note, token, drawing and encounter, the turn orders and the fog,
 the date in the world, and the pictures in the gallery as they were uploaded. It is a `.tar` archive that any
 archive tool opens: `campaign.json`, and an `uploads` folder.
@@ -290,6 +291,14 @@ GM.
 
 What stays behind is what belonged to the table and not to the world: who plays in it,
 which of them was let in on which secret, and the history that undo works from. Hidden and closed things arrive hidden and closed.
+
+### Deleting a campaign
+
+The bin beside a campaign you run on the first page deletes it, once you have said you
+mean it: every map and what is on them, the gallery and its pictures, the encounters, the
+seats and the history. Nothing brings it back, so export it first if you may want it
+again. Whoever is at its table is shown out. A player with an account keeps the account;
+a seat with no account goes with the campaign, unless its player sits at another table too.
 
 ### The gallery
 
@@ -761,6 +770,7 @@ and the tools are in the corner.
 | A seat at the table | make one, rename its player, take it away, let in whoever asks for one, or not | ask for one of the seats on the invite link, by picking their name |
 | The invite | while a seat is free: show it as a code to scan, on their screen or on the table display, and copy the link | |
 | A campaign in one file | export the ones they run, import one as a new campaign | |
+| Deleting a campaign | delete the ones they run, for good | |
 | Tokens | create anywhere, give any picture, hide, reveal, show to some players, hand to a player | create where there is no fog, give a revealed picture or one of their own: what they put down is their own |
 | The party | put it down on a battle map, say which token is a player's character | put their own character down, say which of their own tokens it is |
 | Any token they can see | move, resize, turn, recolour, outline, label, mark, number, lock, unlock, duplicate, delete | move, resize, turn, recolour, outline, label, mark, number, lock, unlock, duplicate, delete |

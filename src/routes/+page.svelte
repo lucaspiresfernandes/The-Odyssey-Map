@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
+	import Modal from '#lib/components/Modal.svelte';
+	import ToolButton from '#lib/components/ToolButton.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -39,6 +41,11 @@
 			importing = false;
 		}
 	}
+
+	/** The campaign the GM has asked to delete, while they are asked if they mean it. */
+	let deleting = $state<{ id: string; name: string } | null>(null);
+	/** The answer was yes, and the server has yet to say it is done. */
+	let removing = $state(false);
 
 	let mode = $state<'login' | 'register'>('login');
 	const shown = $derived(form?.form === 'register' || form?.form === 'login' ? form.form : mode);
@@ -81,13 +88,20 @@
 							</a>
 							{#if campaign.role === 'gm'}
 								<!-- The whole campaign as one file: a backup, or a world to hand on. -->
-								<a
-									class="btn btn-ghost h-auto shrink-0 no-underline"
+								<ToolButton
+									icon="download"
+									label="Export the campaign"
+									hint="One file: its maps and its pictures"
 									href="/c/{campaign.id}/export"
 									download
-									title="Download this campaign as one file: its maps, what is on them, and its pictures"
-									>Export</a
-								>
+								/>
+								<!-- Asks first: there is no undo for this one. -->
+								<ToolButton
+									icon="delete"
+									label="Delete the campaign"
+									danger
+									onclick={() => (deleting = campaign)}
+								/>
 							{/if}
 						</li>
 					{/each}
@@ -99,6 +113,13 @@
 						? 'Open an invite link from your GM to join a campaign.'
 						: 'Create your first world below.'}
 				</p>
+			{/if}
+			{#if form?.form === 'delete'}
+				{#if 'deleted' in form}
+					<p class="text-sm text-muted" role="status">Deleted “{form.deleted}”.</p>
+				{:else}
+					<p class="text-sm text-danger" role="alert">{form.message}</p>
+				{/if}
 			{/if}
 
 			{#if !data.user.isGuest}
@@ -177,3 +198,34 @@
 		</section>
 	{/if}
 </main>
+
+{#if deleting}
+	{@const campaign = deleting}
+	<Modal title="Delete “{campaign.name}”?" onclose={() => (deleting = null)}>
+		<p>
+			This deletes the campaign and every map in it, with everything on them: its markers, notes
+			and tokens, its pictures, its encounters and its seats.
+		</p>
+		<p class="text-[13px] text-muted">
+			It can't be undone. Export the campaign first if you want a copy to keep.
+		</p>
+		<form
+			method="POST"
+			action="?/delete"
+			class="flex justify-end gap-2"
+			use:enhance={() => {
+				removing = true;
+				return async ({ update }) => {
+					await update();
+					removing = false;
+					deleting = null;
+				};
+			}}
+		>
+			<input type="hidden" name="id" value={campaign.id} />
+			<!-- Cancel comes first, so that is where the dialog puts the focus. -->
+			<button type="button" class="btn btn-ghost" onclick={() => (deleting = null)}>Cancel</button>
+			<button class="btn btn-danger" disabled={removing}>Delete</button>
+		</form>
+	</Modal>
+{/if}

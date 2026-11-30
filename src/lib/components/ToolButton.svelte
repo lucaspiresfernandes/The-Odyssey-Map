@@ -73,6 +73,8 @@
 		// A die of twenty sides, seen corner on: the dice that are rolled for the table.
 		d20: 'M12 2l9 5v10l-9 5-9-5V7Z M12 8l5.2 8H6.8Z M12 2v6 M21 17l-3.8-1 M3 17l3.8-1',
 		search: 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M21 21l-4.3-4.3',
+		// An arrow down into a tray: a file to take away.
+		download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3',
 		// A keyboard: the sheet of what each key does.
 		keys: 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z M6 10h.01 M10 10h.01 M14 10h.01 M18 10h.01 M8 14h8',
 		// Two swords, crossed: an encounter.
@@ -131,7 +133,12 @@
 		fill?: boolean;
 		/** Which side the tooltip comes out on. Above, unless the button is docked where that has no room. */
 		tip?: 'top' | 'bottom' | 'bottom-start' | 'bottom-end' | 'left' | 'right';
-		onclick: () => void;
+		/** What it does when pressed. A tool that is a link has none. */
+		onclick?: () => void;
+		/** Makes it a link that looks the same, for a tool that only leads somewhere. */
+		href?: string;
+		/** The link is to a file to keep, not a page to open. */
+		download?: boolean;
 	}
 
 	let {
@@ -148,8 +155,22 @@
 		small = false,
 		fill = false,
 		tip = 'top',
-		onclick
+		onclick,
+		href,
+		download = false
 	}: Props = $props();
+
+	const look = $derived([
+		'btn',
+		small && 'btn-sm',
+		// A square, unless it fills its row: then a square is the least it is.
+		!named && 'px-0',
+		!named && !fill && (small ? 'w-7 touch:w-9' : 'w-9 touch:w-11'),
+		!named && fill && (small ? 'min-w-7 touch:min-w-9' : 'min-w-9 touch:min-w-11'),
+		fill && 'grow',
+		danger && 'btn-danger',
+		active && 'btn-active'
+	]);
 
 	const TIP = {
 		top: 'bottom-[calc(100%+10px)] left-1/2 -translate-x-1/2',
@@ -166,42 +187,49 @@
 
 <!-- The tooltip hangs off this wrapper and not the button, because a disabled
      button is the one that most needs explaining. -->
-<span class={['group relative flex', fill && 'min-w-0 flex-1']}>
-	<button
-		class={[
-			'btn',
-			small && 'btn-sm',
-			// A square, unless it fills its row: then a square is the least it is.
-			!named && 'px-0',
-			!named && !fill && (small ? 'w-7 touch:w-9' : 'w-9 touch:w-11'),
-			!named && fill && (small ? 'min-w-7 touch:min-w-9' : 'min-w-9 touch:min-w-11'),
-			fill && 'grow',
-			danger && 'btn-danger',
-			active && 'btn-active'
-		]}
-		aria-label={named ? undefined : label}
-		aria-pressed={active || undefined}
-		aria-expanded={expanded}
-		aria-haspopup={popup}
-		aria-keyshortcuts={shortcut ? ariaKey(shortcut) : undefined}
-		{disabled}
-		{onclick}
+{#snippet face()}
+	<svg
+		width={small ? 15 : 18}
+		height={small ? 15 : 18}
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="2"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		aria-hidden="true"
 	>
-		<svg
-			width={small ? 15 : 18}
-			height={small ? 15 : 18}
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			aria-hidden="true"
+		<path d={ICONS[icon]} />
+	</svg>
+	{#if named}{label}{/if}
+{/snippet}
+
+<span class={['group relative flex', fill && 'min-w-0 flex-1']}>
+	{#if href}
+		<a
+			class={look}
+			{href}
+			{download}
+			aria-label={named ? undefined : label}
+			aria-keyshortcuts={shortcut ? ariaKey(shortcut) : undefined}
+			{onclick}
 		>
-			<path d={ICONS[icon]} />
-		</svg>
-		{#if named}{label}{/if}
-	</button>
+			{@render face()}
+		</a>
+	{:else}
+		<button
+			class={look}
+			aria-label={named ? undefined : label}
+			aria-pressed={active || undefined}
+			aria-expanded={expanded}
+			aria-haspopup={popup}
+			aria-keyshortcuts={shortcut ? ariaKey(shortcut) : undefined}
+			{disabled}
+			{onclick}
+		>
+			{@render face()}
+		</button>
+	{/if}
 	{#if (!named || hint || shortcut) && !expanded}
 		<span
 			class="pointer-events-none absolute z-5 grid w-max gap-0.5 rounded-lg border border-[#4a5670] bg-night px-2.5 py-1.5 text-center text-xs opacity-0 shadow-pop transition-opacity delay-150 duration-100 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 touch:hidden {TIP[
