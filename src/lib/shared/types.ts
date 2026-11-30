@@ -30,6 +30,7 @@ export const MARKER_TYPES = [
   { id: "cache", label: "Cache", color: "#2bb8c4" },
   { id: "merchant", label: "Merchant", color: "#f0c040" },
   { id: "harbor", label: "Harbor", color: "#3f7f9f" },
+  { id: "building", label: "Building", color: "#b592e8" },
   { id: "temple", label: "Temple/Shrine", color: "#7aa6ff" },
   { id: "ruins", label: "Ruins", color: "#9ad8ff" },
   { id: "camp", label: "Camp", color: "#d9783a" },

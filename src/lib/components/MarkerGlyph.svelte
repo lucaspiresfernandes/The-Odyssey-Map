@@ -17,6 +17,8 @@
     // Anchor.
     harbor:
       "M12 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5 M12 8v12 M8.5 11h7 M5 13a7 7 0 0 0 14 0 M3 15l2-2 2 2 M17 15l2-2 2 2",
+    // Keep with three merlons and a door.
+    building: "M5 5v15h14V5 M5 9.5h14 M12 5v4.5 M12 20v-4.5",
     // Pediment on three columns.
     temple: "M3 9.5 12 4l9 5.5Z M6 9.5V20 M12 9.5V20 M18 9.5V20 M3.5 20h17",
     // Two broken columns.
