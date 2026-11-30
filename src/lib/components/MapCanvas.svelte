@@ -894,6 +894,7 @@
 				sy: e.clientY,
 				vx: view.x,
 				vy: view.y,
+				seen: view,
 				moved: false,
 				hand: true,
 				target: e.target as Element
@@ -1026,6 +1027,7 @@
 			sy: e.clientY,
 			vx: view.x,
 			vy: view.y,
+			seen: view,
 			moved: false,
 			target
 		};
@@ -1046,6 +1048,7 @@
 		if (!down) return;
 		// The button came up somewhere this element never heard about.
 		if (e.pointerType === 'mouse' && e.buttons === 0) return release(e, false);
+		const was = { x: down.x, y: down.y };
 		down.x = e.clientX;
 		down.y = e.clientY;
 
@@ -1056,6 +1059,15 @@
 			const k = Math.min(stage.maxK, Math.max(stage.minK, (g.k * mid.distance) / g.distance));
 			stage.view = stage.bounded({ k, x: mid.x - g.wx * k, y: mid.y - g.wy * k });
 		} else if (g?.type === 'pan') {
+			// The wheel or a key moved the map under the drag: it carries on
+			// from where that left the map, not from where it was pressed.
+			if (stage.view !== g.seen) {
+				g.sx = was.x;
+				g.sy = was.y;
+				g.vx = view.x;
+				g.vy = view.y;
+				g.seen = stage.view;
+			}
 			const dx = e.clientX - g.sx;
 			const dy = e.clientY - g.sy;
 			if (!g.moved && Math.hypot(dx, dy) > dragSlack(e)) {
@@ -1066,7 +1078,7 @@
 				dragging = true;
 				stage.capture(e.pointerId);
 			}
-			if (g.moved) stage.view = stage.bounded({ k: view.k, x: g.vx + dx, y: g.vy + dy });
+			if (g.moved) g.seen = stage.view = stage.bounded({ k: view.k, x: g.vx + dx, y: g.vy + dy });
 		} else if (g?.type === 'vertex') {
 			outlines.drag(g, e);
 		} else if (g?.type === 'grab') {
@@ -1106,6 +1118,7 @@
 						sy: rest.y,
 						vx: view.x,
 						vy: view.y,
+						seen: view,
 						moved: true,
 						target: stage.surface!
 					}

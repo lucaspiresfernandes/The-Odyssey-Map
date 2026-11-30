@@ -77,6 +77,7 @@ export class Carry {
 			room: { x0: -box.x0, x1: 1 - box.x1, y0: -box.y0, y1: 1 - box.y1 },
 			sx: e.clientX,
 			sy: e.clientY,
+			from: this.#board.stage.toMap(e.clientX, e.clientY),
 			moved: false,
 			target
 		};
@@ -96,6 +97,7 @@ export class Carry {
 			room: { x0: -box.x0, x1: 1 - box.x1, y0: -box.y0, y1: 1 - box.y1 },
 			sx: e.clientX,
 			sy: e.clientY,
+			from: this.#board.stage.toMap(e.clientX, e.clientY),
 			moved: false,
 			target
 		};
@@ -122,7 +124,7 @@ export class Carry {
 	/** The pointer moved with something pressed. True the moment that becomes a drag. */
 	drag(g: GestureOf<'grab'>, e: PointerEvent): boolean {
 		const board = this.#board;
-		const { map, W, H, stage } = board;
+		const { map, stage } = board;
 		let began = false;
 		if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > dragSlack(e)) {
 			g.moved = true;
@@ -137,8 +139,10 @@ export class Carry {
 			within(dx, g.room.x0, g.room.x1),
 			within(dy, g.room.y0, g.room.y1)
 		];
-		const { k } = stage.view;
-		let by = fit([(e.clientX - g.sx) / (k * W), (e.clientY - g.sy) / (k * H)]);
+		// Measured on the map and not on the screen, so that zooming with
+		// something in hand leaves it under the pointer.
+		const at = stage.toMap(e.clientX, e.clientY);
+		let by = fit([at[0] - g.from[0], at[1] - g.from[1]]);
 		let rest = by;
 		// A token comes down on the grid, and takes the others the same
 		// way. With Alt held it stays exactly where it is put. A marker

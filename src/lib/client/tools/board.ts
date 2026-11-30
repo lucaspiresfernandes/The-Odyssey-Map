@@ -3,6 +3,7 @@
 // change. The map canvas makes one, and hands it to each tool. Its values
 // are read as they are needed, so a tool always sees the map as it is now.
 
+import type { View } from '#lib/client/mapview.ts';
 import type { Stage } from '#lib/client/stage.svelte.ts';
 import type {
 	Command,
@@ -48,6 +49,11 @@ export type Gesture =
 			sy: number;
 			vx: number;
 			vy: number;
+			/**
+			 * The view as this drag last left it. Any other means the wheel or a
+			 * key has moved the map since, and the drag carries on from there.
+			 */
+			seen: View;
 			moved: boolean;
 			/** Held still long enough to ping: letting go is then not a tap. */
 			pinged?: boolean;
@@ -76,6 +82,11 @@ export type Gesture =
 			room: { x0: number; x1: number; y0: number; y1: number };
 			sx: number;
 			sy: number;
+			/**
+			 * Where on the map it was pressed. What is carried has gone as far
+			 * as the pointer is from there, however the map is zoomed meanwhile.
+			 */
+			from: Point;
 			moved: boolean;
 			pinged?: boolean;
 			target: Element;
