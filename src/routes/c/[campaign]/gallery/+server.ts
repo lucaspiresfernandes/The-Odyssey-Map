@@ -21,6 +21,7 @@ import {
 	sniffImage,
 	thumbOf,
 	tilesOf,
+	tooHeavy,
 	uploadKey,
 	type ImageFormat
 } from '#lib/server/tiles.ts';
@@ -85,6 +86,10 @@ export const POST: RequestHandler = async (event) => {
 	if (Math.max(sentSize.width, sentSize.height) > LIMITS.imageSide) {
 		return refuse(413, `Images can be up to ${LIMITS.imageSide} pixels on a side.`);
 	}
+	// Reckoned from the header, so one that would take too much memory to
+	// unpack is turned away before any of it is.
+	const heavy = await tooHeavy(sent);
+	if (heavy) return refuse(413, heavy);
 
 	// A map image is kept as it came. A token is a small thing on the map,
 	// and many of them share the table, so its picture is kept small.

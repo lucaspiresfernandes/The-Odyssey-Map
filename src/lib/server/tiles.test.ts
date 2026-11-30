@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { openDb } from './db';
 import { diskStorage, getStorage, memoryStorage, openStorage, setStorage } from './storage';
-import { dropImages, shrunk, thumbOf, tilesOf, uploadKey } from './tiles';
+import { dropImages, memoryFor, savedAs, shrunk, thumbOf, tilesOf, tooHeavy, uploadKey, type Saved } from './tiles';
+import { LIMITS } from '../shared/types';
 
 // Inside the project on purpose, not in the system's temp folder: Windows
 // treats freshly written folders differently here, and that is what the
@@ -80,6 +81,53 @@ test('a token picture is shrunk to fit, and a small one left as it is', async ()
 	expect(await shrunk(portrait, 512)).toMatchObject({ width: 341, height: 512 });
 	expect(await shrunk(icon, 512)).toMatchObject({ width: 64, height: 64 });
 	expect(shrunk(new Uint8Array([1, 2, 3]), 512)).rejects.toThrow();
+});
+
+test('the memory a picture takes is reckoned from how it was saved, not how long its file is', () => {
+	const colour = { channels: 3, deep: false, alpha: false, turned: false };
+	const world = { ...colour, width: 24576, height: 18432 };
+	const plain: Saved = { ...world, format: 'jpg', passes: false, fineColour: true };
+	const progressive: Saved = { ...plain, passes: true };
+	const webp: Saved = { ...colour, format: 'webp', width: 16380, height: 12285, passes: false, fineColour: true };
+
+	// The same picture, the same size of file: one can be read a strip at a time, the other not.
+	expect(memoryFor(plain, 76e6)).toBeLessThan(LIMITS.imageMemory / 2);
+	expect(memoryFor(progressive, 69e6)).toBeGreaterThan(LIMITS.imageMemory * 2);
+	expect(memoryFor(webp, 29e6)).toBeLessThan(LIMITS.imageMemory);
+	expect(memoryFor({ ...webp, format: 'avif' }, 15e6)).toBeGreaterThan(LIMITS.imageMemory);
+
+	// Turned upright or seen through, it takes more, and never less for being bigger.
+	expect(memoryFor({ ...plain, turned: true }, 0)).toBeGreaterThan(memoryFor(plain, 0));
+	expect(memoryFor({ ...webp, alpha: true, channels: 4 }, 0)).toBeGreaterThan(memoryFor(webp, 0));
+	expect(memoryFor({ ...webp, width: 16381 }, 0)).toBeGreaterThan(memoryFor(webp, 0));
+});
+
+test('a picture that would take too much memory is told apart by its header', async () => {
+	const picture = () => sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#345' } });
+	const plain = await picture().jpeg({ progressive: false }).toBuffer();
+	const progressive = await picture().jpeg({ progressive: true, chromaSubsampling: '4:4:4' }).toBuffer();
+	const sideways = await picture().jpeg({ progressive: false }).withMetadata({ orientation: 6 }).toBuffer();
+	const interlaced = await picture().ensureAlpha().png({ progressive: true }).toBuffer();
+
+	expect(await savedAs(plain)).toMatchObject({ format: 'jpg', width: 3000, height: 2000, passes: false, turned: false });
+	expect(await savedAs(progressive)).toMatchObject({ passes: true, fineColour: true });
+	// As wide as it will be once it is upright.
+	expect(await savedAs(sideways)).toMatchObject({ width: 2000, height: 3000, turned: true });
+	expect(await savedAs(interlaced)).toMatchObject({ format: 'png', channels: 4, alpha: true, passes: true });
+	expect(await savedAs(new Uint8Array([1, 2, 3]))).toBeNull();
+
+	// Six million pixels are nothing to worry about.
+	for (const each of [plain, progressive, sideways, interlaced]) expect(await tooHeavy(each)).toBeNull();
+	// With room for the plain one and no more, each of the others is told how to be saved.
+	const room = memoryFor((await savedAs(plain))!, plain.length);
+	expect(await tooHeavy(plain, room)).toBeNull();
+	expect(await tooHeavy(progressive, room)).toContain('Save it as a JPEG that is not progressive');
+	expect(await tooHeavy(sideways, room)).toContain('Save it the right way up');
+	expect(await tooHeavy(interlaced, room)).toContain('Save it as a PNG that is not interlaced');
+	expect(await tooHeavy(progressive, 1024 ** 3)).toBeNull();
+	expect(await tooHeavy(progressive, room)).toMatch(/about 0\.\d GB of memory, and the server allows 0\.\d GB for one/);
+	// One that can't be read is not for this to refuse.
+	expect(await tooHeavy(new Uint8Array([1, 2, 3]), 0)).toBeNull();
 });
 
 test('tiles still being cut are waited for, not left behind', async () => {

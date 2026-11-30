@@ -1358,6 +1358,11 @@ export const LIMITS = {
   imageBytes: 256 * 1024 * 1024,
   /** The longest a map image may be on either side, in pixels. */
   imageSide: 30000,
+  /**
+   * The most memory the server may need to unpack one picture and cut it up,
+   * in bytes. A picture reckoned to need more is refused before it is unpacked.
+   */
+  imageMemory: 2 * 1024 * 1024 * 1024,
   /** A token's picture is made small before it is kept, so this is only what may be sent. */
   tokenImageBytes: 32 * 1024 * 1024,
   /** The most token pictures one player keeps in the gallery at a time. */

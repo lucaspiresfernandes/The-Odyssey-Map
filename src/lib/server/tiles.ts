@@ -58,6 +58,131 @@ export async function imageSize(
 	}
 }
 
+/** What the header of a picture says about how it was saved: all that decides how much room unpacking it takes. */
+export interface Saved {
+	format: ImageFormat;
+	width: number;
+	height: number;
+	/** One for grey, three for colour, and one more where there is transparency. */
+	channels: number;
+	/** Sixteen bits to a colour, not eight. */
+	deep: boolean;
+	alpha: boolean;
+	/** Saved in passes over the whole picture: a progressive JPEG, an interlaced PNG. */
+	passes: boolean;
+	/** A JPEG that keeps its colour as finely as its light (4:4:4), not at half the size. */
+	fineColour: boolean;
+	/** Stored on its side or upside down, and turned upright when it is opened. */
+	turned: boolean;
+}
+
+// How much memory making the preview and the tiles of a picture takes, as
+// measured on 2026-11-30 by cutting pictures of 13, 50, 200 and 450 million
+// pixels of every kind below and watching the most the process held. Each
+// number is a little above the worst that was seen.
+//
+// What decides it is whether the picture can be read a strip at a time. A
+// plain JPEG or PNG can, and takes next to nothing however big it is. One
+// saved in passes, or one that has to be turned upright, is unpacked whole
+// first; so is every WebP, GIF and AVIF.
+
+/**
+ * What it takes whatever the picture, in bytes: the cutting's own share, and
+ * as much again for the app around it and what the pictures before left behind.
+ */
+const STANDING = 250e6;
+/** What transparency adds, whatever the size. */
+const WITH_ALPHA = 130e6;
+/** Bytes for each pixel of a picture read a strip at a time. */
+const IN_STRIPS = 1.2;
+/** The same for a PNG with sixteen bits to a colour. */
+const DEEP_IN_STRIPS = 3.8;
+/** Bytes for each colour of each pixel of a picture held whole and unpacked. */
+const HELD_WHOLE = 1.3;
+/** Bytes for each pixel of a progressive JPEG, which is kept whole in the form it was packed in. */
+const IN_PASSES = 6.4;
+const IN_PASSES_FINE = 12.5;
+const WEBP_PIXEL = 8.3;
+const GIF_PIXEL = 9;
+const AVIF_PIXEL = 20.5;
+
+/**
+ * About how many bytes of memory it takes to make the preview and the tiles
+ * of a picture saved this way, which is `bytes` long as a file: reckoned
+ * from its header, before any of it is unpacked.
+ */
+export function memoryFor(saved: Saved, bytes: number): number {
+	const whole = HELD_WHOLE * saved.channels * (saved.deep ? 2 : 1);
+	let pixel: number;
+	if (saved.format === 'jpg') {
+		if (saved.passes) {
+			pixel = saved.fineColour && saved.channels > 1 ? IN_PASSES_FINE : IN_PASSES;
+			if (saved.turned) pixel += whole;
+		} else {
+			pixel = saved.turned ? whole : IN_STRIPS;
+		}
+	} else if (saved.format === 'png') {
+		if (saved.passes || saved.turned) pixel = whole;
+		else pixel = saved.deep ? DEEP_IN_STRIPS : IN_STRIPS;
+	} else if (saved.format === 'webp') {
+		pixel = WEBP_PIXEL;
+	} else if (saved.format === 'gif') {
+		pixel = GIF_PIXEL;
+	} else {
+		pixel = AVIF_PIXEL * (saved.deep ? 2 : 1);
+	}
+	// The file itself is held twice over while it is being kept: as it came, and as it is handed on.
+	return STANDING + (saved.alpha ? WITH_ALPHA : 0) + saved.width * saved.height * pixel + 2 * bytes;
+}
+
+/** How a picture was saved, going by its header, or null if it can't be read as one. */
+export async function savedAs(bytes: Uint8Array): Promise<Saved | null> {
+	const format = sniffImage(bytes);
+	if (!format) return null;
+	try {
+		const header = await sharp(bytes, { limitInputPixels: false }).metadata();
+		return {
+			format,
+			width: header.autoOrient.width,
+			height: header.autoOrient.height,
+			channels: header.channels ?? 4,
+			deep: header.depth !== 'uchar',
+			alpha: header.hasAlpha ?? true,
+			passes: header.isProgressive ?? false,
+			fineColour: header.chromaSubsampling !== '4:2:0',
+			turned: (header.orientation ?? 1) !== 1
+		};
+	} catch {
+		return null;
+	}
+}
+
+const gigabytes = (bytes: number, round = Math.round) =>
+	`${(round((bytes / 1024 ** 3) * 10) / 10).toFixed(1).replace(/\.0$/, '')} GB`;
+
+/**
+ * Why a picture can't be taken, in words for whoever sent it, if preparing it
+ * would take more memory than one picture is allowed: null if it wouldn't, or
+ * if it can't be read at all, which is for someone else to say.
+ */
+export async function tooHeavy(bytes: Uint8Array, most: number = LIMITS.imageMemory): Promise<string | null> {
+	const saved = await savedAs(bytes);
+	if (!saved) return null;
+	const needs = memoryFor(saved, bytes.length);
+	if (needs <= most) return null;
+	// A plain JPEG or PNG is read a strip at a time, so the same picture saved as one may well fit.
+	const plainly =
+		saved.passes && saved.format === 'jpg'
+			? 'Save it as a JPEG that is not progressive'
+			: saved.passes && saved.format === 'png'
+				? 'Save it as a PNG that is not interlaced'
+				: saved.turned && (saved.format === 'jpg' || saved.format === 'png')
+					? 'Save it the right way up'
+					: 'Save it as a JPEG that is not progressive';
+	// Rounded up, so that what is too much never reads the same as what is allowed.
+	return `Preparing this image would take about ${gigabytes(needs, Math.ceil)} of memory, and the server allows ${gigabytes(most)} for one. ${plainly}, or make it smaller.`;
+}
+
 const WEBP = { quality: 90, smartSubsample: true } as const;
 
 /**

@@ -36,7 +36,7 @@ import {
 } from './schema';
 import { getStorage } from './storage';
 import { tarEntries, tarStream, TarError, type TarFile } from './tar';
-import { imageSize, sniffImage, uploadKey } from './tiles';
+import { imageSize, sniffImage, tooHeavy, uploadKey } from './tiles';
 import { IMAGE_FILE_PATTERN } from './world';
 import {
 	DEFAULT_CELL_FEET,
@@ -318,6 +318,10 @@ export async function importCampaign(
 			if (!format || !size) refuse(`A picture in this file can't be read: ${old}`);
 			if (Math.max(size.width, size.height) > LIMITS.imageSide) {
 				refuse(`A picture in this file is too big: ${old}`);
+			}
+			// Its tiles are cut the first time it is looked at: better said now than found out then.
+			if (await tooHeavy(entry.bytes)) {
+				refuse(`A picture in this file would take too much memory to prepare: ${old}`);
 			}
 			const file = newImageFile(format);
 			await storage.put(uploadKey(file), entry.bytes);
