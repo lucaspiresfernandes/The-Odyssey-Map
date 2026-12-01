@@ -972,6 +972,18 @@
 	}
 
 	/**
+	 * Downloads this map as an AI can read it: pictures with everything on it
+	 * numbered, and a key to the numbers. A link pressed for the GM, so the
+	 * page stays where it is while the file comes.
+	 */
+	function exportForAi() {
+		const link = document.createElement('a');
+		link.href = `/c/${campaignId}/m/${world.map.id}/legend`;
+		link.download = '';
+		link.click();
+	}
+
+	/**
 	 * The tools in the corner of a world map, with the keys a battle map
 	 * gives the same ones. A ruler needs a scale to go by: where no map on
 	 * the way here has one, the GM is asked for it, and players have no ruler.
@@ -1440,6 +1452,7 @@
 		offline={live.status === 'offline'}
 		onsettings={() => (settings = 'name')}
 		onseats={() => (seating = true)}
+		onexport={exportForAi}
 		onexit={() => (exiting = true)}
 		onfind={() => (finding = true)}
 		onhelp={() => (helping = true)}
