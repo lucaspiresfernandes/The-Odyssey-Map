@@ -2,13 +2,14 @@
 // in its garden, a temple, a walled graveyard with its tomb, a keep, a
 // guildhall, an inn round its yard, a park, warehouses, an arena. Each is
 // laid out on its own patch of ground from a few simple shapes, facing any
-// way, in the colours of the people whose town it is.
+// way, in the colours of the people whose town it is. The last, a hold, is
+// no part of a town: it is what stands where a patch is too small for one.
 
 import type { Building, People, Plot } from './settle.ts';
 
 type RGB = [number, number, number];
 
-export type Kind = 'market' | 'mansion' | 'tomb' | 'temple' | 'keep' | 'guildhall' | 'inn' | 'park' | 'stores' | 'arena';
+export type Kind = 'market' | 'mansion' | 'tomb' | 'temple' | 'keep' | 'guildhall' | 'inn' | 'park' | 'stores' | 'arena' | 'hold';
 
 export interface Notable {
 	/** How far it reaches from its middle: houses keep that far off. */
@@ -28,7 +29,8 @@ export const REACH: Record<Kind, number> = {
 	inn: 2.2,
 	park: 3,
 	stores: 2.5,
-	arena: 3
+	arena: 3,
+	hold: 3.5
 };
 
 /** How often each people builds each kind, against the others. */
@@ -203,6 +205,29 @@ export function notable(kind: Kind, x: number, y: number, turn: number, who: Peo
 			drum(0, 0, 2.7, 1.1, who.stone, true);
 			drum(0, 0, 2.15, 0.7, shade(who.stone, 1.1), true);
 			drum(0, 0, 1.55, 0, [216, 198, 152], true);
+			break;
+		}
+		case 'hold': {
+			// Not a town's sight but a place of its own, and one building: the biggest there is.
+			// A great square keep with a round tower at each corner, a taller tower rising from
+			// the back of it, a roofed hall before that, and the gatehouse out in front.
+			const stone = shade(who.stone, 0.8);
+			const roof = rich();
+			box(0, 0, 2.3, 2.3, 1.9, stone, true);
+			box(0, 0, 1.9, 1.9, 2, shade(stone, 1.12), true);
+			box(0, 2.5, 0.62, 0.45, 2.2, shade(stone, 0.92), true);
+			box(0, 0.95, 1.25, 0.5, 2.4, roof);
+			box(0, -0.7, 1, 1, 3.2, stone, true);
+			box(0, -0.7, 0.7, 0.7, 3.4, roof);
+			for (const [lx, ly] of [
+				[-2.3, -2.3],
+				[2.3, -2.3],
+				[-2.3, 2.3],
+				[2.3, 2.3]
+			]) {
+				drum(lx, ly, 0.78, 2.6, stone, true);
+				drum(lx, ly, 0.56, 2.8, roof);
+			}
 			break;
 		}
 	}

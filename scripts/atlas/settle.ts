@@ -1,9 +1,11 @@
 // Builds on the land wherever a heatmap says people live. The heatmap is a
 // picture the same shape as the world: the lighter a spot is against its
-// background, the closer the houses stand there. A white patch is a city.
-// Only cities are built, each with its fields around it, thinning out with
-// distance: the farms and villages that feed it are taken as read, so a
-// patch too small or too faint to be a city is passed over.
+// background, the closer the houses stand there. A white patch is a city,
+// built with its fields around it, thinning out with distance: the farms
+// and villages that feed it are taken as read. A patch too small to be a
+// city is a hold, as a lord's seat is: one great building with small
+// houses round it, and no lanes or fields of its own.
+// Every patch is one or the other. Nothing drawn is passed over.
 // A patch drawn in a colour belongs to one of the PEOPLES below, and is
 // built their way.
 //
@@ -344,10 +346,19 @@ interface Spot {
 	cells: number[];
 	/** How many of its cells are built closely enough to count as town. */
 	mass: number;
+	/** A city, or else a hold. */
+	city: boolean;
 }
 
-/** How many closely built cells a patch needs to be a city. Anything less is a village, and villages are not drawn. */
+/**
+ * How many closely built cells a patch needs to be a city. Anything less is a hold: one great building
+ * at its heart, bigger than any a city has, and small houses round it. A hold has no lanes, no sights
+ * and no fields, and one road, from its gate to the nearest road or city.
+ */
 const CITY = 350;
+
+/** How many cells of a hold's patch there are to each of the houses round it. */
+const HOMES = 6;
 
 /** How far a city's fields reach, in cells: they thin out over about twice this from its edge. A bigger city reaches further. */
 const FARMS = 28;
@@ -365,7 +376,7 @@ const MOUNTAIN = 0.3;
  * houses beyond it. How strongly a patch was drawn still sets how close
  * its houses stand. Patches of two peoples that touch stay two settlements.
  */
-function grow(drawn: Grid, people: Uint8Array, seed: number): { density: Grid; core: Float32Array; people: Uint8Array; spots: Spot[]; passed: number } {
+function grow(drawn: Grid, people: Uint8Array, seed: number): { density: Grid; core: Float32Array; people: Uint8Array; spots: Spot[] } {
 	const { w, h } = drawn;
 	const folk = people.slice();
 	const halo = blur(drawn, 9);
@@ -400,7 +411,6 @@ function grow(drawn: Grid, people: Uint8Array, seed: number): { density: Grid; c
 	const core = new Float32Array(w * h);
 	const seen = new Uint8Array(w * h);
 	const spots: Spot[] = [];
-	let passed = 0;
 	for (let start = 0; start < w * h; start++) {
 		if (outside[start] || seen[start]) continue;
 		const patch: number[] = [start];
@@ -426,13 +436,11 @@ function grow(drawn: Grid, people: Uint8Array, seed: number): { density: Grid; c
 			core[i] = (depth[i] / (depth[heart] || 1)) * (0.6 + 0.4 * (1 - out));
 			if (Math.pow(bent[i], 0.7) * (0.35 + 0.85 * core[i]) >= 0.5) mass++;
 		}
-		if (mass >= CITY) {
-			spots.push({ x: hx + 0.5, y: hy + 0.5, people: folk[start], cells: patch, mass });
-			continue;
-		}
-		// Not a city: nothing is built here, and nothing is strewn around it.
-		passed++;
-		for (const i of patch) bent[i] = core[i] = 0;
+		const city = mass >= CITY;
+		spots.push({ x: hx + 0.5, y: hy + 0.5, people: folk[start], cells: patch, mass, city });
+		// A hold is not built street by street as a city is, and nothing is strewn around it,
+		// so it counts for nothing here: no lanes are laid in it and no fields round it. See settle().
+		if (!city) for (const i of patch) bent[i] = 0;
 	}
 	// Strokes too faint to be a patch at all go the same way.
 	for (let i = 0; i < w * h; i++) if (outside[i]) bent[i] = 0;
@@ -454,13 +462,14 @@ function grow(drawn: Grid, people: Uint8Array, seed: number): { density: Grid; c
 			density.d[i] = clamp(Math.max(inside, strewn));
 		}
 	}
-	return { density, core, people: folk, spots, passed };
+	return { density, core, people: folk, spots };
 }
 
 export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: number, log: (line: string) => void, strokes: Span[] = []): Town {
 	const { w, h } = survey;
-	const { density: D, core, people, spots, passed } = grow(heat.density, heat.people, seed);
-	log(spots.length + ' cities read from the heatmap; ' + passed + ' smaller patches passed over');
+	const { density: D, core, people, spots } = grow(heat.density, heat.people, seed);
+	const small = spots.filter((spot) => !spot.city).length;
+	log(`${spots.length - small} cities and ${small} holds read from the heatmap`);
 	const at = (x: number, y: number) => sampleLinear(D, x, y);
 	const cell = (x: number, y: number) => clamp(y | 0, 0, h - 1) * w + clamp(x | 0, 0, w - 1);
 	const folk = (x: number, y: number) => people[cell(x, y)];
@@ -522,11 +531,13 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 	};
 
 	// ------------------------------------------------------------ hearts
-	// Each city has a heart, the deepest dry spot in it, and a square there.
+	// Each city has a heart, the deepest dry spot in it, and a square there. A hold has its keep there.
 	const peaks = blur(survey.mountains, 6);
 	const plots: Plot[] = [];
 	const ends: [number, number][] = [];
-	const towns: { spot: Spot; r: number; roll: () => number }[] = [];
+	/** Where the holds' roads start from. */
+	const seats: [number, number][] = [];
+	const towns: { spot: Spot; city: boolean; r: number; roll: () => number }[] = [];
 	let lofty = 0;
 	for (const spot of spots) {
 		let best = -1;
@@ -538,15 +549,18 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 		spot.x = (best % w) + 0.5;
 		spot.y = ((best / w) | 0) + 0.5;
 		// No road goes up into the mountains, except to the city of a mountain people.
+		const { city } = spot;
 		const high = sampleLinear(peaks, spot.x, spot.y) > MOUNTAIN;
-		if (!high || spot.people !== 0) ends.push([spot.x, spot.y]);
-		else lofty++;
+		if (high && spot.people === 0) lofty++;
+		else (city ? ends : seats).push([spot.x, spot.y]);
 		const r = clamp(Math.sqrt(spot.mass) / 24, 1.3, 3.4);
-		squares.push([spot.x, spot.y, r, spot.people]);
-		keep(spot.x, spot.y, r + 0.2);
-		towns.push({ spot, r, roll: dice(Math.floor(hash(best % w, (best / w) | 0, seed + 3) * 4294967296)) });
+		if (city) {
+			squares.push([spot.x, spot.y, r, spot.people]);
+			keep(spot.x, spot.y, r + 0.2);
+		}
+		towns.push({ spot, city, r, roll: dice(Math.floor(hash(best % w, (best / w) | 0, seed + 3) * 4294967296)) });
 	}
-	log(towns.length + ' given a square; ' + lofty + ' in the mountains left without a road');
+	log(towns.filter((town) => town.city).length + ' given a square; ' + lofty + ' in the mountains left without a road');
 
 	// ------------------------------------------------------------- roads
 	// A road from each settlement to the ones next to it: two are next to each other when no third lies between them.
@@ -606,13 +620,13 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 			if (!joins.has(a)) joins.set(a, []);
 			if (!joins.get(a)!.includes(b)) joins.get(a)!.push(b);
 		};
-		// Where the cities' roads start from.
+		// Where the roads of the cities and the holds start from.
 		const hub = new Uint8Array(gw * gh);
-		for (const [x, y] of ends) hub[at(x, y)] = 1;
+		for (const [x, y] of [...ends, ...seats]) hub[at(x, y)] = 1;
 		/**
 		 * Lays a road along the easiest way from one spot to another, unless that way costs more than `most`.
-		 * With no other spot given, the first is the end of a bridge, and the road goes from there to the
-		 * nearest road or city, by any way but over that bridge.
+		 * With no other spot given, the first is a hold or the end of a bridge, and the road goes from there
+		 * to the nearest road, city or hold: from a bridge's end, by any way but over that bridge.
 		 */
 		const lay = (sx: number, sy: number, most: number, to: [number, number] | null): boolean => {
 			const [tx, ty] = to ?? [sx, sy];
@@ -730,6 +744,11 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 		};
 		let laid = 0;
 		for (const [far, a, b] of links) if (lay(ends[a][0], ends[a][1], far * 9, ends[b])) laid++;
+		// A hold is no stop on the way from one city to the next: it has a road of its own,
+		// to the nearest road or city, over a bridge if that is the way.
+		let seated = 0;
+		for (const [x, y] of seats) if (trod[at(x, y)] || lay(x, y, SPUR, null)) seated++;
+		if (seats.length) log(`${seated} of ${seats.length} holds joined to the roads`);
 		// A bridge that no road between two cities came to cross is still on the way to somewhere:
 		// each end of it is joined to the nearest road or city, if there is one within reach.
 		let led = 0;
@@ -742,7 +761,7 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 		});
 		if (bridges.length) {
 			const over = crossed.reduce((sum, c) => sum + c, 0);
-			log(`${bridges.length} bridges over the sea: ${over} on a road between two cities, ${led} more joined to the roads`);
+			log(`${bridges.length} bridges over the sea: ${over} with a road over them, ${led} more joined to the roads`);
 		}
 
 		// What was trodden is a web. Each stretch of it between two forks becomes one smooth line.
@@ -835,10 +854,53 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 		return true;
 	};
 	let sights = 0;
-	for (const { spot, r, roll } of towns) {
+	for (const { spot, city, r, roll } of towns) {
 		const who = PEOPLES[spot.people];
 		const grand = spot.mass > 2500;
 		const { x, y } = spot;
+
+		if (!city) {
+			// A hold: one great building at the heart, its gate towards the road that comes to it.
+			let turn = roll() * Math.PI * 2;
+			const first = Math.floor(roll() * 48);
+			seek: for (const far of [3.2, 4, 4.8]) {
+				for (let k = 0; k < 48; k++) {
+					const a = ((first + k) / 48) * Math.PI * 2;
+					if (!way[cell(x + Math.cos(a) * far, y + Math.sin(a) * far)]) continue;
+					turn = a - Math.PI / 2;
+					break seek;
+				}
+			}
+			const made = notable('hold', x, y, turn, who, roll);
+			buildings.push(...made.buildings);
+			plots.push(...made.plots);
+			keep(x, y, made.reach);
+			// Small houses round it, as far as the patch reaches, each turned to face it. No lanes
+			// run between them: the one road is the way in and the way out.
+			const round: Building[] = [];
+			const want = Math.round(spot.cells.length / HOMES);
+			for (let tries = 0; round.length < want && tries < want * 30; tries++) {
+				const i = spot.cells[Math.floor(roll() * spot.cells.length)];
+				const hx = (i % w) + roll();
+				const hy = ((i / w) | 0) + roll();
+				if (Math.hypot(hx - x, hy - y) < made.reach + 0.4) continue;
+				const facing = Math.atan2(hy - y, hx - x) + Math.PI / 2 + (roll() - 0.5) * 0.8;
+				const big = who.size * 0.75;
+				let hw = (0.33 + 0.14 * roll()) * big;
+				let hl = (0.5 + 0.34 * roll()) * big;
+				hl = hw * 1.05 + (hl - hw * 1.05) * who.long;
+				if (roll() < who.round) hl = hw = (hl + hw) * 0.5;
+				const [r, g, b] = roofOf(who, 0.25 + 0.5 * roll(), roll);
+				const c = Math.cos(facing);
+				const s = Math.sin(facing);
+				const home: Building = { x: hx, y: hy, hl, hw, c, s, tall: 0.26 + 0.2 * roll(), r, g, b, round: hl === hw };
+				if (!dry(hx, hy, 1.5) || way[cell(hx, hy)] || way[cell(hx + c * hl, hy + s * hl)] || way[cell(hx - c * hl, hy - s * hl)]) continue;
+				if (round.some((other) => !apart(home, other, 0.3))) continue;
+				round.push(home);
+				buildings.push(home);
+			}
+			continue;
+		}
 
 		// The square: something to look at in the middle, stalls round it, and the hall on a side no road comes in by.
 		buildings.push({ x, y, hl: 0.38, hw: 0.38, c: 1, s: 0, tall: 0.6, r: who.stone[0], g: who.stone[1], b: who.stone[2], round: true, flat: true });
