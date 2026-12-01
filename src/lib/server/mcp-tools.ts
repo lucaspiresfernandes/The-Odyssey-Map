@@ -23,7 +23,9 @@ import type { Content, McpTable, Schema, Tool } from './mcp';
 import { findable, getMapSnapshot, playersOf } from './queries';
 import { maps, markers, regions } from './schema';
 import { regionColumns, targetMap, undoable } from './world';
+import { SIDE } from './legend-draw';
 import { boxAround } from '../shared/backdrop';
+import { feetCount, milesCount, pixelsToFeet } from '../shared/grid';
 import {
 	DIAGONALS,
 	LIMITS,
@@ -149,38 +151,141 @@ function mapOut(snapshot: MapSnapshot) {
 	};
 }
 
-/** A map and everything on it, each thing with the number it wears on the map's pictures. */
-function mapSheet(snapshot: MapSnapshot) {
+/** Whether a spot is inside an outline. */
+function within(points: Point[], [x, y]: Point): boolean {
+	let inside = false;
+	for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+		const a = points[i];
+		const b = points[j];
+		if (a[1] > y !== b[1] > y && x < a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])) {
+			inside = !inside;
+		}
+	}
+	return inside;
+}
+
+const percent = (part: number) => `${(part * 100).toFixed(1)}%`;
+
+/** A list, left out where there is nothing in it. */
+const some = <K extends string>(key: K, list: string[]) =>
+	(list.length ? { [key]: list } : {}) as { [P in K]?: string[] };
+
+/**
+ * A map and everything on it, each thing with the number it wears on the
+ * map's pictures, and with what an AI would otherwise have to work out
+ * from the positions, and might get wrong: how far a thing is from the
+ * map's edges in the map's own units, how big a region is, which regions a
+ * spot lies inside and which markers a region holds.
+ *
+ * With `view`, only what is in that part of the map: what a picture of it
+ * shows. A region is in it when any of the box around it is.
+ */
+function mapSheet(snapshot: MapSnapshot, view?: Rect) {
+	const { map } = snapshot;
 	const numbers = numbersOf(snapshot);
 	const label = (id: string) => numbers.labels.get(id);
-	const middle = (points: Point[]): Point => {
-		const box = boxAround(points);
-		return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
-	};
+	const units = map.units ?? snapshot.units;
+
+	// How far it is across the map and down it, and how a distance that is
+	// a part of one of those is told: in miles on a world map that has a
+	// scale, in feet on a battle map. Null where there is nothing to go by.
+	const scale =
+		map.kind === 'battle'
+			? {
+					across: pixelsToFeet(map, numbers.width),
+					down: pixelsToFeet(map, numbers.height),
+					told: (feet: number) => feetCount(Math.round(feet * 10) / 10, units)
+				}
+			: snapshot.miles !== null
+				? {
+						across: snapshot.miles,
+						down: (snapshot.miles * numbers.height) / numbers.width,
+						told: (miles: number) => milesCount(miles, units)
+					}
+				: null;
+	/** Where a spot is, as a distance from the map's left edge and from its top. */
+	const at = ([x, y]: Point) =>
+		scale
+			? { at: `${scale.told(x * scale.across)} from the left edge, ${scale.told(y * scale.down)} from the top` }
+			: {};
+
+	const regions = snapshot.regions.map((region) => ({ ...region, label: label(region.id)! }));
+	const named = (region: (typeof regions)[number]) => `${region.label} ${region.name}`;
+	/** The regions a spot lies inside. */
+	const around = (spot: Point) => regions.filter((region) => within(region.points, spot)).map(named);
+	const seen = (box: Rect) =>
+		!view || (box[0] <= view[2] && box[2] >= view[0] && box[1] <= view[3] && box[3] >= view[1]);
+	const spotSeen = ([x, y]: Point) => seen([x, y, x, y]);
+
 	return {
 		map: { ...mapOut(snapshot), width: numbers.width, height: numbers.height },
+		scale: scale
+			? {
+					across: scale.told(scale.across),
+					down: scale.told(scale.down),
+					...(map.kind === 'battle'
+						? { cell: feetCount(map.cellFeet, units) }
+						: { dayTravel: milesCount(snapshot.dayMiles, units) })
+				}
+			: null,
 		pictureGrid: {
 			cols: numbers.cols,
 			rows: numbers.rows,
 			how: `On the pictures view_map draws, ${numbers.cols} columns lettered from A divide the map’s width evenly and ${numbers.rows} rows numbered from 1 its height. Column A is x from 0 to ${fine(1 / numbers.cols)}, row 1 is y from 0 to ${fine(1 / numbers.rows)}. \`label\` is the number a thing wears there, and \`cell\` the cell it is in.`
 		},
-		regions: snapshot.regions.map((region) => ({
-			label: label(region.id),
-			...regionOut(region),
-			cell: numbers.cell(middle(region.points))
-		})),
-		markers: snapshot.markers.map((marker) => ({
-			label: label(marker.id),
-			...markerOut(marker),
-			cell: numbers.cell([marker.x, marker.y])
-		})),
-		...(snapshot.map.kind === 'battle'
+		regions: regions
+			.filter((region) => seen(boxAround(region.points)))
+			.map((region) => {
+				const box = boxAround(region.points);
+				const middle: Point = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+				// A box that ends on a line of the grid is not in the cell beyond it.
+				const hair = 1e-9;
+				const from = numbers.cell([box[0], box[1]]);
+				const to = numbers.cell([box[2] - hair, box[3] - hair]);
+				return {
+					label: region.label,
+					...regionOut(region),
+					cells: from === to ? from : `${from} to ${to}`,
+					middle: [fine(middle[0]), fine(middle[1])],
+					...at(middle),
+					size: scale
+						? `${scale.told((box[2] - box[0]) * scale.across)} wide, ${scale.told((box[3] - box[1]) * scale.down)} tall`
+						: `${percent(box[2] - box[0])} of the map wide, ${percent(box[3] - box[1])} tall`,
+					// The regions it lies wholly inside, and the markers that stand in it.
+					...some(
+						'inside',
+						regions
+							.filter((other) => other.id !== region.id && region.points.every((point) => within(other.points, point)))
+							.map(named)
+					),
+					...some(
+						'holds',
+						snapshot.markers
+							.filter((marker) => within(region.points, [marker.x, marker.y]))
+							.map((marker) => label(marker.id)!)
+					)
+				};
+			}),
+		markers: snapshot.markers
+			.filter((marker) => spotSeen([marker.x, marker.y]))
+			.map((marker) => ({
+				label: label(marker.id),
+				...markerOut(marker),
+				cell: numbers.cell([marker.x, marker.y]),
+				...at([marker.x, marker.y]),
+				...some('inside', around([marker.x, marker.y]))
+			})),
+		...(map.kind === 'battle'
 			? {
-					tokens: snapshot.tokens.map((token) => ({
-						label: label(token.id),
-						...tokenOut(token),
-						cell: numbers.cell([token.x, token.y])
-					}))
+					tokens: snapshot.tokens
+						.filter((token) => spotSeen([token.x, token.y]))
+						.map((token) => ({
+							label: label(token.id),
+							...tokenOut(token),
+							across: feetCount(Math.round(token.size * map.cellFeet * 100) / 100, units),
+							cell: numbers.cell([token.x, token.y]),
+							...at([token.x, token.y])
+						}))
 				}
 			: {})
 	};
@@ -351,7 +456,7 @@ export const TOOLS: Tool[] = [
 		title: 'Read a map',
 		does: 'reads',
 		description:
-			'One map in words: its settings, and every region, marker and note on it with its id, where it stands and what it says. On a battle map, its tokens as well. It includes what is hidden from the players, marked as such. Use view_map instead when you need to see the ground.',
+			'One map in words: its settings and scale, and every region, marker and note on it with its id, where it stands and what it says. On a battle map, its tokens as well. It says what is worked out from the positions too, so you need not: `at` is how far a thing is from the map’s left and top edges in the map’s units, `inside` the regions a marker or a region lies in, `holds` the markers in a region, `size` how big a region is. `scale` is null on a world map no scale was set for, and then no distances are given. It includes what is hidden from the players, marked as such. Use view_map instead when you need to see the ground.',
 		input: {
 			type: 'object',
 			required: ['mapId'],
@@ -367,7 +472,7 @@ export const TOOLS: Tool[] = [
 		title: 'Look at a map',
 		does: 'reads',
 		description:
-			'A picture of a map, to see its ground: coasts, roads, rivers, where there is room. A lettered grid is drawn over it, every region is outlined, and every marker and token wears a number. With it comes everything get_map says, where `label` is that number and `cell` the grid cell. Give `area` for a closer look at a part: a big map is a blur when shown whole, so look closer before placing anything exactly. Read a position off the grid, not off the pixels: the picture has a margin for the grid’s names.',
+			'A picture of a map, to see its ground: coasts, roads, rivers, where there is room. A lettered grid is drawn over it, every region is outlined, and every marker and token wears a number. With it comes what get_map says, where `label` is that number and `cell` the grid cell. Give `area` for a closer look at a part: a big map is a blur when shown whole, so look closer before placing anything exactly, and the answer says when there is more detail to be had. With `area`, only what is in the picture is listed. Read a position off the grid, not off the pixels: the picture has a margin for the grid’s names.',
 		input: {
 			type: 'object',
 			required: ['mapId'],
@@ -391,9 +496,26 @@ export const TOOLS: Tool[] = [
 				fail('invalid', '`area` is [left, top, right, bottom]: right must be more than left and bottom more than top, by at least 0.01.');
 			}
 			const picture = await pictureOf(snapshot, view);
+			// How much of what the map's image has in it this picture shows: its
+			// longest side is `SIDE` pixels, whatever lies under it.
+			const { detail } = numbersOf(snapshot);
+			const under = detail
+				? Math.max((view[2] - view[0]) * detail[0], (view[3] - view[1]) * detail[1])
+				: 0;
+			const sharp = under > SIDE ? SIDE / under : 1;
 			return [
 				{ type: 'image', data: Buffer.from(picture).toString('base64'), mimeType: 'image/jpeg' },
-				...told({ shown: { left: view[0], top: view[1], right: view[2], bottom: view[3] }, ...mapSheet(snapshot) })
+				...told({
+					shown: { left: view[0], top: view[1], right: view[2], bottom: view[3] },
+					// Said while there is much more to see: a big map shown whole is a blur.
+					...(sharp < 0.7
+						? {
+								detail: `This part of the map’s image is ${Math.round(under)} pixels on its longer side, shown here at ${Math.round(sharp * 100)}% of that. Give a smaller \`area\` to see more: one half as wide is twice as sharp.`
+							}
+						: {}),
+					// Only what is in the picture: the rest of the map is get_map's to tell.
+					...mapSheet(snapshot, args.area ? view : undefined)
+				})
 			];
 		}
 	},

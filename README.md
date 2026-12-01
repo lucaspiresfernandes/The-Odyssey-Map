@@ -335,7 +335,7 @@ What the assistant is given:
 | | |
 |---|---|
 | `get_campaign` | The maps and how they lead into each other, the date, the players |
-| `get_map` | Everything on one map, in words: its settings, regions, markers, notes, and on a battle map its tokens |
+| `get_map` | Everything on one map, in words: its settings and scale, its regions, markers and notes, and on a battle map its tokens |
 | `view_map` | A picture of a map, or of a part of it for a closer look, so it can see where the coast is before it puts a harbour on it |
 | `search` | Maps, markers, notes and tokens by name, across the campaign |
 | `list_pictures` | The gallery, to pick a map image from |
@@ -352,7 +352,16 @@ number, and every token has a T and a number and a ring where it stands. The wor
 come with the picture say what each number is. A grid is drawn over it as well, columns
 from A and rows from 1, for reading a spot off the picture as a position on the map. A
 picture is 1568 pixels on its longest side, which is as much as most assistants take in
-without making it smaller, so for a big map it asks for one part at a time.
+without making it smaller, so for a big map it asks for one part at a time: the answer
+says when the image has more detail than the picture shows, and a picture of a part
+comes with only what is in that part.
+
+The words say more than where each thing is. An AI is poor at working out from a list of
+corners whether a spot lies inside an outline, and it would turn feet into metres by the
+ruler and not by the round numbers the table goes by. So `get_map` says those things
+outright: how far each thing is from the map's left edge and from its top, in the map's
+own units, how big each region is, which regions a marker or a region lies inside, and
+which markers a region holds. On a map with no scale it gives no distances, and says so.
 
 Every change it makes answers with the numbers that undo it, and it is told to use them
 when asked to take something back. Its changes are not in your own `Ctrl+Z`, which takes

@@ -118,11 +118,16 @@ function laidOut(snapshot: MapSnapshot) {
  * numbers hold for as long as nothing is added to the map or taken off it.
  */
 export function numbersOf(snapshot: MapSnapshot) {
-	const { sheet, grid, regions, markers, tokens } = laidOut(snapshot);
+	const { sheet, grid, regions, markers, tokens, scene } = laidOut(snapshot);
 	return {
 		/** The shape of the map as it is drawn, which for one that borrows its picture is the part it borrows. */
 		width: sheet.width,
 		height: sheet.height,
+		/**
+		 * How many pixels of an image lie under the map, across and down: all
+		 * a picture of it could ever show. Null for a map on plain paper.
+		 */
+		detail: scene.source ? ([scene.source.w, scene.source.h] as const) : null,
 		cols: grid.cols,
 		rows: grid.rows,
 		cell: (at: Point) => cellOf(grid, at),

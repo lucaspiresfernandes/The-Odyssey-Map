@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+import sharp from 'sharp';
 import { createGuest, registerUser, type User } from './auth';
 import {
 	campaignForAiKey,
@@ -11,6 +14,9 @@ import {
 	type Campaign
 } from './campaigns';
 import { openDb, type Db } from './db';
+import { addToGallery, newImageFile } from './gallery';
+import { diskStorage, getStorage, setStorage } from './storage';
+import { uploadKey } from './tiles';
 import { MCP_VERSIONS, answerMcp, faultIn, type McpAnswer, type McpTable } from './mcp';
 import { TOOLS } from './mcp-tools';
 import { getMapSnapshot } from './queries';
@@ -29,6 +35,17 @@ const SQUARE: Point[] = [
 	[0.4, 0.4],
 	[0.1, 0.4]
 ];
+
+// Where the one picture a test lays under a map is kept: inside the project,
+// like the tiles' own tests. See src/lib/server/tiles.test.ts.
+const dataDir = resolve('node_modules', '.cache', `odyssey-mcp-test-${process.pid}`);
+
+beforeAll(() => setStorage(diskStorage(dataDir)));
+
+afterAll(() => {
+	setStorage(undefined);
+	rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+});
 
 beforeEach(async () => {
 	db = openDb(':memory:');
@@ -268,10 +285,86 @@ describe('reading a campaign', () => {
 			{ label: '2', type: 'note', title: 'A cache under the pier', cell: 'A8', hidden: true, seenBy: [mira.id] }
 		]);
 		expect(value.regions).toMatchObject([
-			{ label: 'R1', name: 'Port Varr', kind: 'world', points: SQUARE, closed: true, hidden: false, cell: 'D3' }
+			{ label: 'R1', name: 'Port Varr', kind: 'world', points: SQUARE, closed: true, hidden: false }
 		]);
 		// A world map has no tokens to tell of.
 		expect(value.tokens).toBeUndefined();
+	});
+
+	test('get_map says what would otherwise have to be worked out from the positions', async () => {
+		const root = campaign.rootMapId;
+		const port = await call('create_region', { mapId: root, name: 'Port Varr', points: SQUARE });
+		// A district of the port, drawn on the same map and wholly inside it.
+		await call('create_region', {
+			mapId: root,
+			name: 'The Old Quay',
+			points: [
+				[0.2, 0.2],
+				[0.3, 0.2],
+				[0.3, 0.3]
+			]
+		});
+		await call('create_marker', { mapId: root, title: 'The Gilded Eel', x: 0.25, y: 0.22 });
+		await call('create_marker', { mapId: root, title: 'The Drowned Bell', x: 0.75, y: 0.5 });
+
+		// With no scale, a region is sized as a part of the map, and no distances are given.
+		const bare = (await call('get_map', { mapId: root })).value;
+		expect(bare.scale).toBeNull();
+		expect(bare.regions[0]).toMatchObject({
+			cells: 'B1 to E4',
+			middle: [0.25, 0.25],
+			size: '30.0% of the map wide, 30.0% tall',
+			holds: ['1']
+		});
+		expect(bare.regions[0].at).toBeUndefined();
+		expect(bare.regions[0].inside).toBeUndefined();
+		expect(bare.regions[1]).toMatchObject({ inside: ['R1 Port Varr'], holds: ['1'] });
+		expect(bare.markers[0]).toMatchObject({ inside: ['R1 Port Varr', 'R2 The Old Quay'] });
+		expect(bare.markers[1].inside).toBeUndefined();
+		expect(bare.markers[1].at).toBeUndefined();
+
+		// With one, everything is told in the map's own units: 1600 by 1000, so 1,200 miles across is 750 down.
+		await call('update_map', { id: root, miles: 1200 });
+		const scaled = (await call('get_map', { mapId: root })).value;
+		expect(scaled.scale).toEqual({ across: '1,200 mi', down: '750 mi', dayTravel: '24 mi' });
+		expect(scaled.markers[1].at).toBe('900 mi from the left edge, 375 mi from the top');
+		expect(scaled.regions[0]).toMatchObject({
+			at: '300 mi from the left edge, 188 mi from the top',
+			size: '360 mi wide, 225 mi tall'
+		});
+		// In kilometres where the map says so, by the round numbers the table goes by.
+		await call('update_map', { id: root, units: 'metric' });
+		const metric = (await call('get_map', { mapId: root })).value;
+		expect(metric.scale).toEqual({ across: '1,800 km', down: '1,125 km', dayTravel: '36 km' });
+		expect(metric.markers[1].at).toBe('1,350 km from the left edge, 563 km from the top');
+		// The map behind a region works its scale out from the region.
+		expect((await call('get_map', { mapId: port.value.region.leadsTo })).value.scale.across).toBe('540 km');
+	});
+
+	test('a battle map is told in feet, tokens and all', async () => {
+		const cellar = await call('create_region', {
+			mapId: campaign.rootMapId,
+			name: 'The Cellar',
+			points: SQUARE,
+			kind: 'battle'
+		});
+		const mapId = cellar.value.region.leadsTo;
+		await table.perform({ t: 'token.create', mapId, name: 'Brute', x: 0.5, y: 0.5, size: 2, hidden: true, count: 12 });
+		const { value } = await call('get_map', { mapId });
+		// 1600 by 1000 pixels, in cells of 50 that stand for 8 feet each.
+		expect(value.scale).toEqual({ across: '256 ft', down: '160 ft', cell: '8 ft' });
+		expect(value.tokens).toMatchObject([
+			{
+				label: 'T1',
+				name: 'Brute',
+				size: 2,
+				across: '16 ft',
+				count: 12,
+				hidden: true,
+				cell: 'G5',
+				at: '128 ft from the left edge, 80 ft from the top'
+			}
+		]);
 	});
 
 	test('a note the players wrote is told as one, and whose', async () => {
@@ -307,10 +400,52 @@ describe('reading a campaign', () => {
 		const part = await call('view_map', { mapId: campaign.rootMapId, area: [0.25, 0.25, 0.75, 0.75] });
 		expect(part.picture!.data).toStartWith('/9j/');
 		expect(part.value.shown).toEqual({ left: 0.25, top: 0.25, right: 0.75, bottom: 0.75 });
+		// A map on plain paper has no more to show than this.
+		expect(whole.value.detail).toBeUndefined();
 
 		const inside = await call('view_map', { mapId: campaign.rootMapId, area: [0.5, 0.5, 0.5, 0.9] });
 		expect(inside.refused).toBe(true);
 	});
+
+	test('a closer look lists only what is in it, with the numbers the whole map gives', async () => {
+		const root = campaign.rootMapId;
+		await call('create_marker', { mapId: root, title: 'The Drowned Bell', x: 0.9, y: 0.9 });
+		await call('create_marker', { mapId: root, title: 'The Gilded Eel', x: 0.25, y: 0.25 });
+		await call('create_region', { mapId: root, name: 'Port Varr', points: SQUARE });
+		await call('create_region', {
+			mapId: root,
+			name: 'The Far Shore',
+			points: [
+				[0.8, 0.1],
+				[0.95, 0.1],
+				[0.95, 0.3]
+			]
+		});
+		// The top left quarter: the second marker, and the region that reaches into it.
+		const { value } = await call('view_map', { mapId: root, area: [0, 0, 0.5, 0.5] });
+		expect(value.markers).toMatchObject([{ label: '2', title: 'The Gilded Eel', inside: ['R1 Port Varr'] }]);
+		expect(value.regions).toMatchObject([{ label: 'R1', name: 'Port Varr', holds: ['2'] }]);
+		// The whole map lists all of it.
+		const whole = (await call('view_map', { mapId: root })).value;
+		expect(whole.markers).toHaveLength(2);
+		expect(whole.regions).toHaveLength(2);
+	});
+
+	test('a big map shown whole says there is more to see', async () => {
+		const file = newImageFile('png');
+		const png = await sharp({ create: { width: 3200, height: 2000, channels: 3, background: '#456' } })
+			.png()
+			.toBuffer();
+		await getStorage().put(uploadKey(file), png);
+		addToGallery(db, table.actor, { kind: 'map', name: 'Sea', file, width: 3200, height: 2000 });
+		await call('update_map', { id: campaign.rootMapId, image: file });
+
+		const whole = (await call('view_map', { mapId: campaign.rootMapId })).value;
+		expect(whole.detail).toStartWith('This part of the map’s image is 3200 pixels on its longer side, shown here at 49% of that.');
+		// A part small enough is shown as sharp as the image is.
+		const part = (await call('view_map', { mapId: campaign.rootMapId, area: [0, 0, 0.4, 0.4] })).value;
+		expect(part.detail).toBeUndefined();
+	}, 30_000);
 
 	test('search finds maps and markers by name, and markers by what they say', async () => {
 		await call('create_region', { mapId: campaign.rootMapId, name: 'Port Varr', points: SQUARE });
