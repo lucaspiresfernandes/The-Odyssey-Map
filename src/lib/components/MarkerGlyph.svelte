@@ -25,6 +25,8 @@
     ruins: "M3 20h18 M6 20V6l2 1.5L10 5v15 M14 20v-7l2 1 2-1.5V20",
     // Tent with an open flap.
     camp: "M3 20 12 5l9 15Z M12 20v-5.5 M10 3l2 2 2-2",
+    // A road running off into the distance, with its dashed middle.
+    road: "M9 4 4 20 M15 4l5 16 M12 5v2 M12 10.5v2.5 M12 16.5v3.5",
     // Twin mountain peaks.
     natural_feature: "M2.5 19 9 7.5l4 7 2.5-3.5 6 8Z",
     // Flag.

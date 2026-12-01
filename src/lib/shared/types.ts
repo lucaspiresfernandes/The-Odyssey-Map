@@ -34,6 +34,7 @@ export const MARKER_TYPES = [
   { id: "temple", label: "Temple/Shrine", color: "#7aa6ff" },
   { id: "ruins", label: "Ruins", color: "#9ad8ff" },
   { id: "camp", label: "Camp", color: "#d9783a" },
+  { id: "road", label: "Road", color: "#a0805c" },
   { id: "natural_feature", label: "Natural Feature", color: "#3fae7c" },
   { id: "point_of_interest", label: "Point of Interest", color: "#5b8def" },
   { id: "note", label: "Note", color: "#c9b891" },
