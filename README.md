@@ -285,8 +285,7 @@ Who a player is, is their browser: see [Known limits](#known-limits).
 
 ### A campaign in one file
 
-The export button, beside a campaign you run on the first page, opens a choice of two.
-**As a backup** downloads all of it as one
+The export button, beside a campaign you run on the first page, downloads all of it as one
 file: every map, region, marker, note, token, drawing and encounter, the turn orders and the fog,
 the date in the world, and the pictures in the gallery as they were uploaded. It is a `.tar` archive that any
 archive tool opens: `campaign.json`, and an `uploads` folder.
@@ -300,36 +299,68 @@ GM.
 What stays behind is what belonged to the table and not to the world: who plays in it,
 which of them was let in on which secret, and the history that undo works from. Hidden and closed things arrive hidden and closed.
 
-### A campaign for an AI to read
+### An AI that helps shape the world
 
-The same export button has a second choice, **For an AI to read**. It downloads every map
-of the campaign in a form an AI that reads pictures can make sense of: where every region,
-marker, note and token stands, and what it is. It is the GM's, since it holds what is
-hidden. Nothing imports it again: the backup is for that.
+The spark beside a campaign you run on the first page lets an AI assistant in: one that
+speaks the [Model Context Protocol](https://modelcontextprotocol.io), as Claude and most
+others do. It works on the campaign itself: it reads the maps as they are now, and places
+markers, draws regions and sets up maps as you ask it to. "Put the three villages from my notes along the north
+road." "Draw a region for each district of the city, and name them."
 
-The file is a `.tar` archive. `maps.md`, at the top of it, lists the maps and how they
-lead into each other, and every map has a folder of its own, numbered from the first map
-of the campaign inwards: `01-The-Sunless-Reach`, `02-Port-Varr`. In each folder are:
+**Make the link** shows an address, once. Give it to the assistant as a custom connector,
+which some call an MCP server:
 
-- `overview.jpg`, the whole map. Every marker and note has a number in a light box, with
-  a line to the dot that is its spot. Every region is outlined in a colour, with an R and
-  a number in a box of that colour. Every token has a T and a number, and a ring where it
-  stands. Nothing is named on the picture: the numbers are all there is to read.
-- `closeup-….jpg`, for a map too big for one picture: its parts shown bigger, with the
-  same numbers. Only the parts that hold a marker, a token or a small region get one.
-- `key.md`, which says what each number is: its name, what kind of thing it is, what its
-  card says, which regions it is inside, whether it is hidden from the players, and where
-  it stands. For a region it says which folder the map behind it is in.
+- In the Claude apps: **Settings**, **Connectors**, **Add custom connector**, and paste
+  the address. They reach it from the internet, so it has to be the address of a server
+  that is on it, over https: `localhost` won't do.
+- In Claude Code, which reaches a server on your own machine as well:
 
-Where a thing stands is told three ways, so that the picture and the words can be put
-together. A grid is drawn over every picture, columns A to L and rows from 1, and the key
-names the cell. The key gives the spot in hundredths of the map's width and height, from
-the top left corner. And on a map with a scale it gives the distance from the left edge
-and from the top, in the map's own units.
+  ```bash
+  claude mcp add --transport http odyssey http://localhost:5173/mcp/<key>
+  ```
 
-Hand the AI a map's pictures and its `key.md` together, or the whole archive with
-`maps.md`. The pictures are 1568 pixels on their
-longest side, which is as much as most of them take in without making it smaller.
+- Anything else that takes the address of an MCP server over HTTP takes this one. One
+  that can send a header may be given `/mcp` alone, and the key in
+  `Authorization: Bearer <key>`, which keeps it out of the address.
+
+The link lets its holder in as you, the GM, to that one campaign: it sees what is hidden
+from the players, and what it changes is on everyone's screen at once, like a change of
+your own. So treat the address like a password. It is shown only when it is made, and
+only its hash is kept. **Make a new link** puts a new one in its place and the old one
+stops working, and **Turn it off** lets nobody in. The spark is lit while a campaign has
+a link.
+
+What the assistant is given:
+
+| | |
+|---|---|
+| `get_campaign` | The maps and how they lead into each other, the date, the players |
+| `get_map` | Everything on one map, in words: its settings, regions, markers, notes, and on a battle map its tokens |
+| `view_map` | A picture of a map, or of a part of it for a closer look, so it can see where the coast is before it puts a harbour on it |
+| `search` | Maps, markers, notes and tokens by name, across the campaign |
+| `list_pictures` | The gallery, to pick a map image from |
+| `create_marker`, `update_marker`, `delete_marker` | Place a world marker, reword it, move it, hide or lock it, take it off the map |
+| `create_region`, `update_region` | Draw a region, which makes the map behind it; rename, reshape, hide or close it |
+| `update_map` | A map's name, image and scale, and on a battle map its grid |
+| `set_date` | The date in the world |
+| `undo` | Take back what it did |
+
+A picture alone tells an AI little: it sees a pin, and can't say which pin. So on the
+pictures `view_map` draws, every marker and note has a number in a light box, with a
+line to the dot that is its spot, every region is outlined in a colour with an R and a
+number, and every token has a T and a number and a ring where it stands. The words that
+come with the picture say what each number is. A grid is drawn over it as well, columns
+from A and rows from 1, for reading a spot off the picture as a position on the map. A
+picture is 1568 pixels on its longest side, which is as much as most assistants take in
+without making it smaller, so for a big map it asks for one part at a time.
+
+Every change it makes answers with the numbers that undo it, and it is told to use them
+when asked to take something back. Its changes are not in your own `Ctrl+Z`, which takes
+back what you did yourself.
+
+What it is not given is what runs a session, and what can't be taken back: tokens and
+the turn order, drawings, the fog, the gallery, the seats, and deleting a region, which
+takes the maps behind it along for good. Those stay in your hands.
 
 ### Deleting a campaign
 
@@ -809,7 +840,7 @@ and the tools are in the corner.
 | A seat at the table | make one, rename its player, take it away, let in whoever asks for one, or not | ask for one of the seats on the invite link, by picking their name |
 | The invite | while a seat is free: show it as a code to scan, on their screen or on the table display, and copy the link | |
 | A campaign in one file | export the ones they run, import one as a new campaign | |
-| A campaign for an AI to read | export the maps of the ones they run, with what is hidden on them | |
+| An AI that helps | make the link that lets one in as them, replace it, turn it off | |
 | Deleting a campaign | delete the ones they run, for good | |
 | Tokens | create anywhere, give any picture, hide, reveal, show to some players, hand to a player | create where there is no fog, give a revealed picture or one of their own: what they put down is their own |
 | The party | put it down on a battle map, say which token is a player's character | put their own character down, say which of their own tokens it is |
@@ -865,13 +896,16 @@ src/lib/server/     database, sessions, and the modules that matter most:
   party.ts            each player's character, read off the tokens that are theirs
   visibility.ts       the only path from the event log to a client, filtered by who it is
   archive.ts, tar.ts  a campaign out to one file and back in, as a stream
-  legend.ts           a campaign's maps as an AI can read them: a key in words, and what the pictures show
-  legend-draw.ts      those pictures, with everything on the map numbered
+  legend.ts           a map as an AI can look at it: what its picture shows, and the number each thing wears
+  legend-draw.ts      that picture, of a whole map or a part of it
+  mcp.ts              the MCP endpoint's protocol: what an AI's client sends, and what it is answered
+  mcp-tools.ts        what an AI can do once it is let in, each tool a command for world.ts
+  commands.ts         a command carried out and the table told, whoever sent it
   db.ts, drivers/     where the database is kept: one driver per kind of place
   storage.ts          where the pictures are kept, behind one small interface
 drizzle/            SQL migrations generated from schema.ts
 src/routes/         the SvelteKit app: pages, plus HTTP endpoints for the gallery, its
-                    pictures and a command fallback
+                    pictures, a command fallback, and `/mcp` for an AI
 src/lib/components/ the map canvas and the pieces it is made of, marker cards, forms
 ws/server.ts        the WebSocket server: a bridge between browsers and the app
 deploy/             how a push to master reaches the server: see "Deploying"
@@ -893,6 +927,17 @@ scripts/            run both servers, seed a demo, end-to-end check
   opposite, which goes through the same permission checks and is logged like anything
   else. The browser remembers the numbers of the events its own commands made:
   `Ctrl+Z` asks for the latest to be taken back, and redo is undoing the undo.
+- **An AI is one more sender of commands.** `/mcp` speaks the Model Context Protocol:
+  JSON-RPC over one address that takes a POST, each request answered at once as JSON,
+  with no session and no stream. A key in the address or in a header says which
+  campaign, and its holder acts as the GM who owns it: `campaignForAiKey` in
+  `campaigns.ts`, which keeps only the key's hash. Each tool that changes something
+  builds a command and hands it to `carryOut` in `commands.ts`, the same function the
+  command endpoint calls, so it is checked, logged, sent to the table and undone like
+  any other. Nothing in the tools writes to the database. What a tool is sent is held
+  to its schema first, and a fault is said in words the AI can act on: "There is no
+  `name` to give here. What can be given: mapId, type, title…". `view_map` draws with
+  `legend-draw.ts`, one picture at a time.
 - **Deleting a region is the exception.** It removes the region, the map behind it, every
   map further inside, their markers, their tokens and their events. Nothing is kept to
   undo it with, so the GM is asked to confirm first. Their images stay in the gallery.

@@ -75,6 +75,8 @@
 		search: 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M21 21l-4.3-4.3',
 		// An arrow down into a tray: a file to take away.
 		download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3',
+		// A spark: an AI that is let in to help.
+		spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z',
 		// A keyboard: the sheet of what each key does.
 		keys: 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z M6 10h.01 M10 10h.01 M14 10h.01 M18 10h.01 M8 14h8',
 		// Two swords, crossed: an encounter.

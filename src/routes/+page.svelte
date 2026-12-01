@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
-	import Menu from '#lib/components/Menu.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import ToolButton from '#lib/components/ToolButton.svelte';
 	import type { PageProps } from './$types';
@@ -41,6 +40,40 @@
 		} finally {
 			importing = false;
 		}
+	}
+
+	/**
+	 * The campaign whose link for an AI the GM is looking after, by its id.
+	 * The link lets an assistant that speaks MCP in as the GM: see src/routes/mcp.
+	 */
+	let linking = $state<string | null>(null);
+	const linked = $derived(data.campaigns.find((campaign) => campaign.id === linking) ?? null);
+	/**
+	 * The address just made for it. It holds the key, which the server tells
+	 * once and keeps only the hash of: it is here until the dialog is closed.
+	 */
+	const address = $derived(
+		form?.form === 'ai' && 'key' in form && form.id === linking && form.key
+			? `${typeof location === 'undefined' ? '' : location.origin}/mcp/${form.key}`
+			: null
+	);
+	let copied = $state(false);
+
+	async function copyAddress() {
+		if (!address) return;
+		try {
+			await navigator.clipboard.writeText(address);
+			copied = true;
+		} catch {
+			// The address is in the box, to be copied by hand.
+		}
+	}
+
+	function closeLink() {
+		linking = null;
+		copied = false;
+		// The key goes with the dialog: it is not shown a second time.
+		if (form?.form === 'ai') form = null;
 	}
 
 	/** The campaign the GM has asked to delete, while they are asked if they mean it. */
@@ -88,18 +121,20 @@
 								</span>
 							</a>
 							{#if campaign.role === 'gm'}
-								<!-- The whole campaign as one file, either way: a backup that can be
-								     imported again, or its maps as pictures and words an AI can read. -->
-								<Menu
+								<!-- The whole campaign as one file: a backup, or a world to hand on. -->
+								<ToolButton
 									icon="download"
 									label="Export the campaign"
-									small={false}
-									align="end"
-									tip="top"
-									items={[
-										{ label: 'As a backup', href: `/c/${campaign.id}/export`, download: true },
-										{ label: 'For an AI to read', href: `/c/${campaign.id}/legend`, download: true }
-									]}
+									hint="One file: its maps and its pictures"
+									href="/c/{campaign.id}/export"
+									download
+								/>
+								<!-- An assistant let in to read the maps and help shape them. Lit while one has a link. -->
+								<ToolButton
+									icon="spark"
+									label="Let an AI help"
+									active={campaign.aiKey}
+									onclick={() => (linking = campaign.id)}
 								/>
 								<!-- Asks first: there is no undo for this one. -->
 								<ToolButton
@@ -204,6 +239,62 @@
 		</section>
 	{/if}
 </main>
+
+{#if linked}
+	{@const campaign = linked}
+	<Modal title="Let an AI help with “{campaign.name}”" onclose={closeLink}>
+		<p>
+			An assistant that speaks MCP, like Claude, can read this campaign's maps and help you shape
+			them: place and reword markers, draw regions, set up a map.
+		</p>
+		<p class="text-[13px] text-muted">
+			It is let in with a link, as you: it sees what is hidden from the players, and what it
+			changes is on the table at once. Each thing it does can be taken back.
+		</p>
+
+		{#if address}
+			<div class="flex gap-2">
+				<input
+					class="input min-w-0 flex-1 text-[13px]"
+					value={address}
+					readonly
+					aria-label="The address for the AI"
+					onfocus={(e) => e.currentTarget.select()}
+				/>
+				<button class="btn btn-primary" onclick={copyAddress}>{copied ? 'Copied' : 'Copy'}</button>
+			</div>
+			<p class="text-[13px] text-muted" role="status">
+				Give the assistant this address as a custom connector, or MCP server. It is shown this
+				once, and whoever has it can change the campaign: make a new one if it gets out.
+			</p>
+		{:else if campaign.aiKey}
+			<p class="text-sm" role="status">
+				A link has been made for this campaign. It can't be shown again: a new one takes its place.
+			</p>
+		{/if}
+		{#if form?.form === 'ai' && form.message}
+			<p class="text-sm text-danger" role="alert">{form.message}</p>
+		{/if}
+
+		<div class="flex flex-wrap justify-end gap-2">
+			<button type="button" class="btn btn-ghost" onclick={closeLink}>Close</button>
+			{#if campaign.aiKey}
+				<form method="POST" action="?/aiOff" use:enhance>
+					<input type="hidden" name="id" value={campaign.id} />
+					<button class="btn">Turn it off</button>
+				</form>
+			{/if}
+			<form method="POST" action="?/aiKey" use:enhance={() => {
+					copied = false;
+				}}>
+				<input type="hidden" name="id" value={campaign.id} />
+				<button class={['btn', !address && 'btn-primary']}>
+					{campaign.aiKey ? 'Make a new link' : 'Make the link'}
+				</button>
+			</form>
+		</div>
+	</Modal>
+{/if}
 
 {#if deleting}
 	{@const campaign = deleting}

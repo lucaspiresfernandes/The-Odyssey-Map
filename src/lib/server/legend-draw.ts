@@ -1,9 +1,9 @@
-// The pictures of a map made for an AI to read: see src/lib/server/legend.ts.
+// The pictures of a map made for an AI to look at: see src/lib/server/legend.ts.
 //
 // A picture is all of a map or a part of it, with a lettered grid drawn over
 // it, every region outlined, and a numbered box beside every marker and
-// token. The numbers are what the written key goes by, so nothing on the
-// picture has to be read but them.
+// token. The numbers are what the words handed over with it go by, so
+// nothing on the picture has to be read but them.
 //
 // The letters and digits are drawn as lines of our own, not set in a font:
 // a server often has no fonts at all, and would draw nothing where the

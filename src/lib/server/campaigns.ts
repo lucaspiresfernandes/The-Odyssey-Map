@@ -1,7 +1,7 @@
 // Campaigns and who belongs to them.
 
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { User } from './auth';
+import { hashToken, type User } from './auth';
 import type { Db } from './db';
 import { newId, newToken } from './ids';
 import { campaigns, events, gallery, maps, members, regions, sessions, users } from './schema';
@@ -128,9 +128,21 @@ export function deleteCampaign(
 	);
 }
 
-export function listCampaigns(db: Db, userId: string): CampaignSummary[] {
+/** A campaign in the list of someone's own. */
+export interface ListedCampaign extends CampaignSummary {
+	/** Whether an AI has been given a key to it. Only ever told to its GM. */
+	aiKey: boolean;
+}
+
+export function listCampaigns(db: Db, userId: string): ListedCampaign[] {
 	return db
-		.select({ ...campaignColumns, role: members.role })
+		.select({
+			...campaignColumns,
+			role: members.role,
+			aiKey: sql<boolean>`${campaigns.aiKeyHash} IS NOT NULL AND ${members.role} = 'gm'`.mapWith(
+				Boolean
+			)
+		})
 		.from(members)
 		.innerJoin(campaigns, eq(campaigns.id, members.campaignId))
 		.where(eq(members.userId, userId))
@@ -195,6 +207,59 @@ export function findCampaignByInvite(db: Db, token: string): Campaign | null {
 		.where(eq(campaigns.inviteToken, token))
 		.get();
 	return row ?? null;
+}
+
+// An AI is let into a campaign with a key, in the address it is given or in
+// a header: see src/lib/server/mcp.ts. Whoever holds the key acts as the GM,
+// so it is the GM's to make and to take back, and only its hash is kept.
+
+/** The campaign someone runs, by its id, or a refusal: making and dropping its key are the GM's. */
+function campaignToKey(db: Db, user: User, campaignId: unknown): CampaignSummary {
+	const campaign = typeof campaignId === 'string' ? getMembership(db, campaignId, user.id) : null;
+	if (!campaign) throw new ActionError('not_found', 'That campaign is not there any more.');
+	if (!canEditWorld(campaign.role)) {
+		throw new ActionError('forbidden', 'Only the GM lets an AI into a campaign.');
+	}
+	return campaign;
+}
+
+/**
+ * Makes the key an AI is let into a campaign with, and returns it: the one
+ * time it is told, since only its hash is kept. A key made before stops
+ * working, so making a new one is also how a key that got out is taken back.
+ */
+export function makeAiKey(db: Db, user: User, campaignId: unknown): string {
+	const campaign = campaignToKey(db, user, campaignId);
+	const key = newToken();
+	db.update(campaigns).set({ aiKeyHash: hashToken(key) }).where(eq(campaigns.id, campaign.id)).run();
+	return key;
+}
+
+/** Takes the key back: whatever held it is let in no more. */
+export function dropAiKey(db: Db, user: User, campaignId: unknown): void {
+	const campaign = campaignToKey(db, user, campaignId);
+	db.update(campaigns).set({ aiKeyHash: null }).where(eq(campaigns.id, campaign.id)).run();
+}
+
+/**
+ * The campaign a key lets into, and who its holder acts as: the GM who owns
+ * the campaign. Null for a key that was never made, or was taken back.
+ */
+export function campaignForAiKey(db: Db, key: string): { campaign: Campaign; actor: Actor } | null {
+	// A key is forty characters. Nothing shorter is looked up, an empty one least of all.
+	if (key.length < 20 || key.length > 200) return null;
+	const row = db
+		.select({ ...campaignColumns, ownerId: users.id, ownerName: users.name })
+		.from(campaigns)
+		.innerJoin(users, eq(users.id, campaigns.ownerId))
+		.where(eq(campaigns.aiKeyHash, hashToken(key)))
+		.get();
+	if (!row) return null;
+	const { ownerId, ownerName, ...campaign } = row;
+	return {
+		campaign,
+		actor: { userId: ownerId, name: ownerName, campaignId: campaign.id, role: 'gm' }
+	};
 }
 
 /** Adds the user as a player. Existing members, the GM included, keep their role. */

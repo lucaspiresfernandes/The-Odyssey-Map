@@ -1,7 +1,13 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { AuthError, registerUser, verifyLogin } from '#lib/server/auth.ts';
 import { seated } from '#lib/server/bridge.ts';
-import { createCampaign, deleteCampaign, listCampaigns } from '#lib/server/campaigns.ts';
+import {
+	createCampaign,
+	deleteCampaign,
+	dropAiKey,
+	listCampaigns,
+	makeAiKey
+} from '#lib/server/campaigns.ts';
 import { getDb } from '#lib/server/db.ts';
 import { endSession, safeNext, startSession } from '#lib/server/session.ts';
 import { dropImages } from '#lib/server/tiles.ts';
@@ -104,6 +110,37 @@ export const actions: Actions = {
 		// Its pictures were nobody else's. One that won't go is left with a warning.
 		await dropImages(gone.files);
 		return { form: 'delete', username: '', message: '', deleted: gone.name };
+	},
+
+	/**
+	 * Makes the key an AI is let into a campaign with, as its GM, in place of
+	 * any made before. It is told here and never again: only its hash is kept.
+	 * See src/routes/mcp.
+	 */
+	aiKey: async (event) => {
+		const user = event.locals.user;
+		if (!user) return fail(401, { form: 'ai', username: '', message: 'Log in first.' });
+		const id = String((await event.request.formData()).get('id') ?? '');
+		try {
+			return { form: 'ai', username: '', message: '', id, key: makeAiKey(getDb(), user, id) };
+		} catch (err) {
+			if (!(err instanceof ActionError)) throw err;
+			return fail(ERROR_STATUS[err.code], { form: 'ai', username: '', message: err.message });
+		}
+	},
+
+	/** Takes that key back: whatever held it is let in no more. */
+	aiOff: async (event) => {
+		const user = event.locals.user;
+		if (!user) return fail(401, { form: 'ai', username: '', message: 'Log in first.' });
+		const id = String((await event.request.formData()).get('id') ?? '');
+		try {
+			dropAiKey(getDb(), user, id);
+			return { form: 'ai', username: '', message: '', id, key: null };
+		} catch (err) {
+			if (!(err instanceof ActionError)) throw err;
+			return fail(ERROR_STATUS[err.code], { form: 'ai', username: '', message: err.message });
+		}
 	},
 
 	logout: async (event) => {

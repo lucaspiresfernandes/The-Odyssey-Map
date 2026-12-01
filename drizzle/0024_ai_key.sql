@@ -1,0 +1,1 @@
+ALTER TABLE `campaigns` ADD `ai_key_hash` text;

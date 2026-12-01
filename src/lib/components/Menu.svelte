@@ -1,8 +1,7 @@
 <script lang="ts">
-	// A menu: one button, and under it what there is to choose from. The one
-	// at the start of the bar over a map, and the kinds of export beside a
-	// campaign. It is put away by choosing from it, by a click anywhere else,
-	// and by Esc.
+	// A menu: one button, and under it what there is to choose from, like the
+	// one at the start of the bar over a map. It is put away by choosing from
+	// it, by a click anywhere else, and by Esc.
 
 	import { ariaKey, keyLabel } from '#lib/client/keys.ts';
 	import ToolButton, { type ToolIcon } from './ToolButton.svelte';

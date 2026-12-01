@@ -1025,15 +1025,6 @@ async function run() {
 	check('the GM exports the campaign as one file', exported.status === 200 && archive.length > 1024);
 	check('a player cannot', (await player.request(`/c/${campaign}/export`)).status === 403);
 
-	// And out as its maps for an AI to read: a list of them first, then a folder for each.
-	const legend = await gm.request(`/c/${campaign}/legend`);
-	const pages = new Uint8Array(await legend.arrayBuffer());
-	const firstName = new TextDecoder().decode(pages.subarray(0, 100)).replace(/\0+$/, '');
-	check(
-		'the GM exports the campaign for an AI to read',
-		legend.status === 200 && firstName === 'maps.md' && pages.length > 1024
-	);
-	check('a player cannot', (await player.request(`/c/${campaign}/legend`)).status === 403);
 	const sendIn = (who: Visitor, bytes: Uint8Array) =>
 		who.request('/import', {
 			method: 'POST',

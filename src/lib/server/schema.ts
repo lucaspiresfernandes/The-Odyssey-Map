@@ -66,6 +66,12 @@ export const campaigns = sqliteTable('campaigns', {
 	 * the setting's and not ours, so nothing here reads it. Empty for none.
 	 */
 	date: text('date').notNull().default(''),
+	/**
+	 * The hash of the key an AI is let in with, as the GM: see
+	 * src/lib/server/mcp.ts. Null while the GM has made none. Only the hash is
+	 * kept, as with a login.
+	 */
+	aiKeyHash: text('ai_key_hash'),
 	createdAt: integer('created_at').notNull()
 });
 

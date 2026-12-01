@@ -1,0 +1,494 @@
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { createGuest, registerUser, type User } from './auth';
+import {
+	campaignForAiKey,
+	createCampaign,
+	dropAiKey,
+	joinCampaign,
+	listCampaigns,
+	makeAiKey,
+	setDate,
+	type Campaign
+} from './campaigns';
+import { openDb, type Db } from './db';
+import { MCP_VERSIONS, answerMcp, faultIn, type McpAnswer, type McpTable } from './mcp';
+import { TOOLS } from './mcp-tools';
+import { getMapSnapshot } from './queries';
+import { ActionError, performReceived } from './world';
+import type { Point } from '../shared/types';
+
+let db: Db;
+let owner: User;
+let mira: User;
+let campaign: Campaign;
+let table: McpTable;
+
+const SQUARE: Point[] = [
+	[0.1, 0.1],
+	[0.4, 0.1],
+	[0.4, 0.4],
+	[0.1, 0.4]
+];
+
+beforeEach(async () => {
+	db = openDb(':memory:');
+	owner = await registerUser(db, 'keeper', 'correct horse battery');
+	campaign = createCampaign(db, owner, 'The Sunless Reach');
+	mira = createGuest(db, 'Mira');
+	joinCampaign(db, campaign.id, mira.id);
+	// Let in as the endpoint lets an AI in, but for telling the table: there is none here.
+	const { actor } = campaignForAiKey(db, makeAiKey(db, owner, campaign.id))!;
+	table = {
+		db,
+		campaign,
+		actor,
+		perform: async (command) => performReceived(db, actor, command),
+		setDate: async (date) => setDate(db, actor, date)
+	};
+});
+
+let nextId = 1;
+
+/** Sends one request, and returns what it was answered with. */
+async function ask(method: string, params?: unknown): Promise<McpAnswer> {
+	const answer = await answerMcp(table, { jsonrpc: '2.0', id: nextId++, method, params });
+	return answer as McpAnswer;
+}
+
+/** Calls a tool, and returns what it said: read as JSON, unless it was refused. */
+async function call(name: string, args: Record<string, unknown> = {}) {
+	const answer = await ask('tools/call', { name, arguments: args });
+	const said = answer.result as { content: { type: string; text?: string; data?: string }[]; isError?: boolean };
+	const text = said.content.find((part) => part.type === 'text')?.text ?? '';
+	return {
+		refused: said.isError === true,
+		text,
+		value: (said.isError ? null : JSON.parse(text)) as any,
+		picture: said.content.find((part) => part.type === 'image')
+	};
+}
+
+describe('the key an AI is let in with', () => {
+	test('lets its holder in as the GM who owns the campaign', () => {
+		const key = makeAiKey(db, owner, campaign.id);
+		const letIn = campaignForAiKey(db, key)!;
+		expect(letIn.campaign.id).toBe(campaign.id);
+		expect(letIn.actor).toEqual({
+			userId: owner.id,
+			name: 'keeper',
+			campaignId: campaign.id,
+			role: 'gm'
+		});
+	});
+
+	test('a new key takes the place of the one before, and dropping it lets nobody in', () => {
+		const first = makeAiKey(db, owner, campaign.id);
+		const second = makeAiKey(db, owner, campaign.id);
+		expect(campaignForAiKey(db, first)).toBeNull();
+		expect(campaignForAiKey(db, second)).not.toBeNull();
+		dropAiKey(db, owner, campaign.id);
+		expect(campaignForAiKey(db, second)).toBeNull();
+	});
+
+	test('no key is no way in: not an empty one, not a guess', () => {
+		dropAiKey(db, owner, campaign.id);
+		expect(campaignForAiKey(db, '')).toBeNull();
+		expect(campaignForAiKey(db, 'x'.repeat(40))).toBeNull();
+	});
+
+	test('is the GM’s to make and to drop', () => {
+		const refusal = (fn: () => unknown) => {
+			try {
+				fn();
+			} catch (err) {
+				if (err instanceof ActionError) return err.code;
+				throw err;
+			}
+			return 'allowed';
+		};
+		expect(refusal(() => makeAiKey(db, mira, campaign.id))).toBe('forbidden');
+		expect(refusal(() => dropAiKey(db, mira, campaign.id))).toBe('forbidden');
+		expect(refusal(() => makeAiKey(db, owner, 'no-such-campaign'))).toBe('not_found');
+	});
+
+	test('only its GM is told that a campaign has one', () => {
+		expect(listCampaigns(db, owner.id)[0].aiKey).toBe(true);
+		expect(listCampaigns(db, mira.id)[0].aiKey).toBe(false);
+		dropAiKey(db, owner, campaign.id);
+		expect(listCampaigns(db, owner.id)[0].aiKey).toBe(false);
+	});
+});
+
+describe('the protocol', () => {
+	test('a client is greeted in the version it speaks, and told what this is', async () => {
+		const { result } = await ask('initialize', {
+			protocolVersion: '2025-03-26',
+			capabilities: {},
+			clientInfo: { name: 'test', version: '1' }
+		});
+		expect(result).toMatchObject({
+			protocolVersion: '2025-03-26',
+			capabilities: { tools: {} },
+			serverInfo: { name: 'the-odyssey-map' }
+		});
+		expect((result as { instructions: string }).instructions).toContain('The Sunless Reach');
+	});
+
+	test('a version it has never heard of is answered with its newest', async () => {
+		const { result } = await ask('initialize', { protocolVersion: '2031-01-01' });
+		expect((result as { protocolVersion: string }).protocolVersion).toBe(MCP_VERSIONS[0]);
+	});
+
+	test('a notice wants no answer, and a ping gets an empty one', async () => {
+		expect(await answerMcp(table, { jsonrpc: '2.0', method: 'notifications/initialized' })).toBeNull();
+		expect((await ask('ping')).result).toEqual({});
+	});
+
+	test('what is not a request is refused in JSON-RPC’s own numbers', async () => {
+		expect(((await answerMcp(table, 'hello')) as McpAnswer).error?.code).toBe(-32600);
+		expect(((await answerMcp(table, { id: 1, method: 'ping' })) as McpAnswer).error?.code).toBe(-32600);
+		expect((await ask('resources/list')).error?.code).toBe(-32601);
+		expect((await ask('tools/call', { name: 'burn_it_all' })).error?.code).toBe(-32602);
+	});
+
+	test('several messages at once are answered together, the notices among them not at all', async () => {
+		const answers = await answerMcp(table, [
+			{ jsonrpc: '2.0', id: 'a', method: 'ping' },
+			{ jsonrpc: '2.0', method: 'notifications/initialized' },
+			{ jsonrpc: '2.0', id: 'b', method: 'tools/list' }
+		]);
+		expect((answers as McpAnswer[]).map((answer) => answer.id)).toEqual(['a', 'b']);
+	});
+
+	test('every tool is listed with what it takes, and whether it only reads', async () => {
+		const { tools } = (await ask('tools/list')).result as {
+			tools: { name: string; inputSchema: Record<string, unknown>; annotations: Record<string, unknown> }[];
+		};
+		expect(tools.map((tool) => tool.name)).toEqual(TOOLS.map((tool) => tool.name));
+		for (const tool of tools) {
+			expect(tool.inputSchema.type).toBe('object');
+			expect(tool.inputSchema.additionalProperties).toBe(false);
+		}
+		const by = (name: string) => tools.find((tool) => tool.name === name)!;
+		expect(by('get_map').annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+		expect(by('create_marker').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+		expect(by('delete_marker').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+		// A value that can be cleared says so the way JSON Schema does.
+		const miles = (by('update_map').inputSchema.properties as Record<string, { type: unknown }>).miles;
+		expect(miles.type).toEqual(['number', 'null']);
+	});
+});
+
+describe('what a tool is sent', () => {
+	test('is held to what the tool takes, and a fault is said so it can be put right', async () => {
+		const spot = { mapId: campaign.rootMapId, title: 'The Drowned Bell', x: 0.5, y: 0.5 };
+		expect((await call('create_marker', { ...spot, title: undefined })).text).toBe('`title` is missing.');
+		expect((await call('create_marker', { ...spot, x: 1.5 })).text).toBe('`x` must be at most 1.');
+		expect((await call('create_marker', { ...spot, type: 'castle' })).text).toStartWith(
+			'`type` must be one of: quest, treasure'
+		);
+		// A marker has a title, not a name: the answer says what there is.
+		const named = await call('create_marker', { ...spot, name: 'Bell' });
+		expect(named.refused).toBe(true);
+		expect(named.text).toStartWith('There is no `name` to give here. What can be given: mapId, type, title');
+		// Nothing was placed by any of it.
+		expect(getMapSnapshot(db, campaign.id, campaign.rootMapId, 'gm')!.markers).toEqual([]);
+	});
+
+	test('a list is checked all the way in', () => {
+		const points = TOOLS.find((tool) => tool.name === 'create_region')!.input.properties!.points;
+		expect(faultIn(SQUARE, points, '`points`')).toBeNull();
+		expect(faultIn([[0, 0], [1, 1]], points, '`points`')).toBe('`points` must have at least 3 in it.');
+		expect(faultIn([[0, 0], [1, 1], [0.5, 2]], points, '`points`')).toBe('`points`[2][1] must be at most 1.');
+		expect(faultIn([[0, 0], [1, 1], 'here'], points, '`points`')).toBe('`points`[2] must be a list.');
+	});
+});
+
+describe('reading a campaign', () => {
+	test('get_campaign lists the maps from the first one inwards, and the players', async () => {
+		const coast = await call('create_region', { mapId: campaign.rootMapId, name: 'Port Varr', points: SQUARE });
+		await call('create_region', {
+			mapId: coast.value.region.leadsTo,
+			name: 'The Smugglers’ Cellar',
+			points: SQUARE,
+			kind: 'battle',
+			hidden: true
+		});
+		await call('create_marker', { mapId: campaign.rootMapId, title: 'The Drowned Bell', x: 0.5, y: 0.5 });
+
+		const { value } = await call('get_campaign');
+		expect(value.campaign).toEqual({ name: 'The Sunless Reach', date: null });
+		expect(value.players).toEqual([{ id: mira.id, name: 'Mira' }]);
+		expect(value.maps).toMatchObject([
+			{ id: campaign.rootMapId, name: 'The Sunless Reach', kind: 'world', path: [], markers: 1, regions: 1 },
+			{ name: 'Port Varr', kind: 'world', path: ['The Sunless Reach'], regions: 1 },
+			{
+				name: 'The Smugglers’ Cellar',
+				kind: 'battle',
+				path: ['The Sunless Reach', 'Port Varr'],
+				hiddenFromPlayers: true
+			}
+		]);
+		expect(value.maps[1].hiddenFromPlayers).toBeUndefined();
+	});
+
+	test('get_map tells everything on a map, what is hidden included, each with its number', async () => {
+		await call('create_marker', {
+			mapId: campaign.rootMapId,
+			type: 'quest',
+			title: 'The Drowned Bell',
+			description: 'It still rings at low tide.',
+			x: 0.5,
+			y: 0.5
+		});
+		await call('create_marker', {
+			mapId: campaign.rootMapId,
+			title: 'A cache under the pier',
+			x: 0.05,
+			y: 0.95,
+			hidden: true,
+			seenBy: [mira.id]
+		});
+		await call('create_region', { mapId: campaign.rootMapId, name: 'Port Varr', points: SQUARE, closed: true });
+
+		const { value } = await call('get_map', { mapId: campaign.rootMapId });
+		expect(value.map).toMatchObject({
+			id: campaign.rootMapId,
+			name: 'The Sunless Reach',
+			kind: 'world',
+			path: ['The Sunless Reach'],
+			miles: null,
+			inEffect: { units: 'imperial', dayMiles: 24, milesAcross: null },
+			width: 1600,
+			height: 1000
+		});
+		expect(value.pictureGrid).toMatchObject({ cols: 12, rows: 8 });
+		expect(value.markers).toMatchObject([
+			{ label: '1', type: 'quest', title: 'The Drowned Bell', x: 0.5, y: 0.5, cell: 'G5', hidden: false },
+			{ label: '2', type: 'note', title: 'A cache under the pier', cell: 'A8', hidden: true, seenBy: [mira.id] }
+		]);
+		expect(value.regions).toMatchObject([
+			{ label: 'R1', name: 'Port Varr', kind: 'world', points: SQUARE, closed: true, hidden: false, cell: 'D3' }
+		]);
+		// A world map has no tokens to tell of.
+		expect(value.tokens).toBeUndefined();
+	});
+
+	test('a note the players wrote is told as one, and whose', async () => {
+		const player = { userId: mira.id, name: 'Mira', campaignId: campaign.id, role: 'player' as const };
+		performReceived(db, player, {
+			t: 'marker.create',
+			mapId: campaign.rootMapId,
+			kind: 'player',
+			title: 'We camped here',
+			x: 0.3,
+			y: 0.3
+		});
+		const { value } = await call('get_map', { mapId: campaign.rootMapId });
+		expect(value.markers).toMatchObject([{ note: true, author: 'Mira', title: 'We camped here' }]);
+		expect(value.markers[0].type).toBeUndefined();
+	});
+
+	test('a map that is not there is said not to be, with where its id is to be had', async () => {
+		const missing = await call('get_map', { mapId: 'nowhere' });
+		expect(missing.refused).toBe(true);
+		expect(missing.text).toContain('get_campaign');
+	});
+
+	test('view_map hands over a picture, with what get_map says beside it', async () => {
+		await call('create_marker', { mapId: campaign.rootMapId, title: 'The Drowned Bell', x: 0.5, y: 0.5 });
+		const whole = await call('view_map', { mapId: campaign.rootMapId });
+		expect(whole.picture).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+		// A JPEG starts with these bytes, which in base64 is this.
+		expect(whole.picture!.data).toStartWith('/9j/');
+		expect(whole.value.shown).toEqual({ left: 0, top: 0, right: 1, bottom: 1 });
+		expect(whole.value.markers).toMatchObject([{ label: '1', title: 'The Drowned Bell' }]);
+
+		const part = await call('view_map', { mapId: campaign.rootMapId, area: [0.25, 0.25, 0.75, 0.75] });
+		expect(part.picture!.data).toStartWith('/9j/');
+		expect(part.value.shown).toEqual({ left: 0.25, top: 0.25, right: 0.75, bottom: 0.75 });
+
+		const inside = await call('view_map', { mapId: campaign.rootMapId, area: [0.5, 0.5, 0.5, 0.9] });
+		expect(inside.refused).toBe(true);
+	});
+
+	test('search finds maps and markers by name, and markers by what they say', async () => {
+		await call('create_region', { mapId: campaign.rootMapId, name: 'Port Varr', points: SQUARE });
+		await call('create_marker', {
+			mapId: campaign.rootMapId,
+			title: 'The Drowned Bell',
+			description: 'It still rings at low tide, out past Port Varr.',
+			x: 0.5,
+			y: 0.5,
+			hidden: true
+		});
+		const { value } = await call('search', { query: 'port varr' });
+		expect(value.found).toMatchObject([
+			{ kind: 'map', name: 'Port Varr', type: 'world', path: ['The Sunless Reach'] },
+			{ kind: 'marker', name: 'The Drowned Bell', mapId: campaign.rootMapId, hiddenFromPlayers: true }
+		]);
+		expect((await call('search', { query: 'dragon' })).value.found).toEqual([]);
+		expect((await call('search', { query: '   ' })).refused).toBe(true);
+	});
+});
+
+describe('shaping the world', () => {
+	const bell = () =>
+		call('create_marker', {
+			mapId: campaign.rootMapId,
+			type: 'quest',
+			title: 'The Drowned Bell',
+			x: 0.5,
+			y: 0.5
+		});
+	const onMap = () => getMapSnapshot(db, campaign.id, campaign.rootMapId, 'gm')!;
+
+	test('a marker is placed as the GM’s, in plain sight unless it is said otherwise', async () => {
+		const { value } = await bell();
+		expect(value.marker).toMatchObject({ type: 'quest', title: 'The Drowned Bell', hidden: false, locked: false });
+		expect(value.undo).toHaveLength(1);
+		expect(onMap().markers).toMatchObject([
+			{ id: value.marker.id, kind: 'world', authorId: owner.id, authorName: 'keeper' }
+		]);
+	});
+
+	test('a marker is changed by what is given, and nothing else of it', async () => {
+		const { value: made } = await bell();
+		const { value } = await call('update_marker', {
+			id: made.marker.id,
+			description: 'It still rings at low tide.',
+			x: 0.25,
+			locked: true
+		});
+		expect(value.marker).toMatchObject({
+			title: 'The Drowned Bell',
+			type: 'quest',
+			description: 'It still rings at low tide.',
+			x: 0.25,
+			y: 0.5,
+			locked: true
+		});
+		// Said again, there is nothing to change, and nothing to undo.
+		const again = await call('update_marker', { id: made.marker.id, locked: true });
+		expect(again.value).toMatchObject({ changed: false });
+		expect(again.value.undo).toBeUndefined();
+		expect((await call('update_marker', { id: made.marker.id })).refused).toBe(true);
+	});
+
+	test('a marker is taken off the map, and undo puts it back', async () => {
+		const { value: made } = await bell();
+		const { value: gone } = await call('delete_marker', { id: made.marker.id });
+		expect(gone.deleted).toEqual({ id: made.marker.id, title: 'The Drowned Bell' });
+		expect(onMap().markers).toEqual([]);
+		const { value: back } = await call('undo', { changes: gone.undo });
+		expect(back.undone).toBe(1);
+		expect(onMap().markers).toHaveLength(1);
+		// Undoing the undo takes it off again.
+		await call('undo', { changes: back.undo });
+		expect(onMap().markers).toEqual([]);
+	});
+
+	test('what the world refuses, the AI is told in the world’s words', async () => {
+		const cellar = await call('create_region', {
+			mapId: campaign.rootMapId,
+			name: 'The Cellar',
+			points: SQUARE,
+			kind: 'battle'
+		});
+		const refused = await call('create_marker', {
+			mapId: cellar.value.region.leadsTo,
+			title: 'A barrel',
+			x: 0.5,
+			y: 0.5
+		});
+		expect(refused.refused).toBe(true);
+		expect(refused.text).toBe('Markers and notes go on world maps.');
+		expect((await call('delete_marker', { id: 'nothing' })).text).toBe('That marker does not exist.');
+	});
+
+	test('a region is drawn with the map behind it, and renamed with it', async () => {
+		const { value: drawn } = await call('create_region', {
+			mapId: campaign.rootMapId,
+			name: 'Port Varr',
+			points: SQUARE
+		});
+		expect(drawn.region).toMatchObject({ name: 'Port Varr', kind: 'world', points: SQUARE, hidden: false });
+		const inside = await call('get_map', { mapId: drawn.region.leadsTo });
+		expect(inside.value.map).toMatchObject({ name: 'Port Varr', path: ['The Sunless Reach', 'Port Varr'] });
+
+		const { value } = await call('update_region', {
+			id: drawn.region.id,
+			name: 'Varr’s Landing',
+			hidden: true,
+			seenBy: [mira.id]
+		});
+		expect(value.region).toMatchObject({ name: 'Varr’s Landing', hidden: true, seenBy: [mira.id] });
+		expect((await call('get_map', { mapId: drawn.region.leadsTo })).value.map.name).toBe('Varr’s Landing');
+		// The two changes are taken back together.
+		await call('undo', { changes: value.undo });
+		expect(onMap().regions).toMatchObject([{ name: 'Port Varr', hidden: false, seenBy: [] }]);
+	});
+
+	test('undoing a new region takes its empty map along, and leaves one that has been filled', async () => {
+		const { value: first } = await call('create_region', { mapId: campaign.rootMapId, name: 'A', points: SQUARE });
+		await call('undo', { changes: first.undo });
+		expect(onMap().regions).toEqual([]);
+
+		const { value: second } = await call('create_region', { mapId: campaign.rootMapId, name: 'B', points: SQUARE });
+		await call('create_marker', { mapId: second.region.leadsTo, title: 'An inn', x: 0.5, y: 0.5 });
+		const kept = await call('undo', { changes: second.undo });
+		expect(kept.refused).toBe(true);
+		expect(onMap().regions).toHaveLength(1);
+	});
+
+	test('a whole piece of work is taken back at once, or none of it', async () => {
+		const one = (await bell()).value;
+		const two = (await call('update_marker', { id: one.marker.id, title: 'The Sunken Bell' })).value;
+		const three = (await call('create_marker', { mapId: campaign.rootMapId, title: 'An inn', x: 0.1, y: 0.1 })).value;
+		// Handed over in any order, they go back last first.
+		await call('undo', { changes: [...one.undo, ...three.undo, ...two.undo] });
+		expect(onMap().markers).toEqual([]);
+
+		// One that can't be undone holds the rest back with it.
+		const four = (await bell()).value;
+		expect((await call('undo', { changes: [...four.undo, 999999] })).refused).toBe(true);
+		expect(onMap().markers).toHaveLength(1);
+	});
+
+	test('a map’s settings are changed, and told with what is in effect', async () => {
+		const { value } = await call('update_map', {
+			id: campaign.rootMapId,
+			name: 'The Reach',
+			miles: 600,
+			units: 'metric'
+		});
+		expect(value.map).toMatchObject({
+			name: 'The Reach',
+			miles: 600,
+			units: 'metric',
+			inEffect: { milesAcross: 600, units: 'metric', dayMiles: 24 }
+		});
+		// A map inside works its scale out from the region that leads to it.
+		const { value: drawn } = await call('create_region', { mapId: campaign.rootMapId, name: 'Port Varr', points: SQUARE });
+		const inside = (await call('get_map', { mapId: drawn.region.leadsTo })).value.map;
+		expect(inside.miles).toBeNull();
+		expect(inside.inEffect.milesAcross).toBeCloseTo(180);
+		expect(inside.inEffect.units).toBe('metric');
+
+		// Null hands it back to the maps further out.
+		const cleared = await call('update_map', { id: campaign.rootMapId, units: null });
+		expect(cleared.value.map).toMatchObject({ units: null, inEffect: { units: 'imperial' } });
+		expect((await call('update_map', { id: campaign.rootMapId })).refused).toBe(true);
+		expect((await call('update_map', { id: campaign.rootMapId, cellFeet: 5, sight: 60 })).text).toBe(
+			'The fog follows tokens on battle maps.'
+		);
+	});
+
+	test('the date in the world is set, and cleared', async () => {
+		expect((await call('set_date', { date: '  15th of Mirtul,   1492 DR ' })).value).toEqual({
+			date: '15th of Mirtul, 1492 DR'
+		});
+		expect((await call('get_campaign')).value.campaign.date).toBe('15th of Mirtul, 1492 DR');
+		expect((await call('set_date', { date: '' })).value).toEqual({ date: null });
+	});
+});
