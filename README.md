@@ -85,7 +85,7 @@ That serves the app on `PORT` from `.env`, the same port as in development. Ever
 `data/`: the database and the pictures in the gallery.
 
 One campaign can be taken out as a single file, and put back in: the export button beside a
-campaign of yours on the first page downloads it, and **Import a campaign from a file**
+campaign of yours on the first page downloads it as a backup, and **Import a campaign from a file**
 under them makes a new campaign out of such a file. See [A campaign in one file](#a-campaign-in-one-file).
 The bin beside it deletes the campaign: see [Deleting a campaign](#deleting-a-campaign).
 
@@ -285,7 +285,8 @@ Who a player is, is their browser: see [Known limits](#known-limits).
 
 ### A campaign in one file
 
-The export button, beside a campaign you run on the first page, downloads all of it as one
+The export button, beside a campaign you run on the first page, opens a choice of two.
+**As a backup** downloads all of it as one
 file: every map, region, marker, note, token, drawing and encounter, the turn orders and the fog,
 the date in the world, and the pictures in the gallery as they were uploaded. It is a `.tar` archive that any
 archive tool opens: `campaign.json`, and an `uploads` folder.
@@ -299,12 +300,16 @@ GM.
 What stays behind is what belonged to the table and not to the world: who plays in it,
 which of them was let in on which secret, and the history that undo works from. Hidden and closed things arrive hidden and closed.
 
-### A map for an AI to read
+### A campaign for an AI to read
 
-**Export for an AI**, in the menu at the top of a map, downloads that one map in a form
-an AI that reads pictures can make sense of: where every region, marker, note and token
-stands, and what it is. It is the GM's, since it holds what is hidden. The file is a
-`.tar` archive of:
+The same export button has a second choice, **For an AI to read**. It downloads every map
+of the campaign in a form an AI that reads pictures can make sense of: where every region,
+marker, note and token stands, and what it is. It is the GM's, since it holds what is
+hidden. Nothing imports it again: the backup is for that.
+
+The file is a `.tar` archive. `maps.md`, at the top of it, lists the maps and how they
+lead into each other, and every map has a folder of its own, numbered from the first map
+of the campaign inwards: `01-The-Sunless-Reach`, `02-Port-Varr`. In each folder are:
 
 - `overview.jpg`, the whole map. Every marker and note has a number in a light box, with
   a line to the dot that is its spot. Every region is outlined in a colour, with an R and
@@ -314,7 +319,7 @@ stands, and what it is. It is the GM's, since it holds what is hidden. The file 
   same numbers. Only the parts that hold a marker, a token or a small region get one.
 - `key.md`, which says what each number is: its name, what kind of thing it is, what its
   card says, which regions it is inside, whether it is hidden from the players, and where
-  it stands.
+  it stands. For a region it says which folder the map behind it is in.
 
 Where a thing stands is told three ways, so that the picture and the words can be put
 together. A grid is drawn over every picture, columns A to L and rows from 1, and the key
@@ -322,7 +327,8 @@ names the cell. The key gives the spot in hundredths of the map's width and heig
 the top left corner. And on a map with a scale it gives the distance from the left edge
 and from the top, in the map's own units.
 
-Hand the AI the pictures and `key.md` together. The pictures are 1568 pixels on their
+Hand the AI a map's pictures and its `key.md` together, or the whole archive with
+`maps.md`. The pictures are 1568 pixels on their
 longest side, which is as much as most of them take in without making it smaller.
 
 ### Deleting a campaign
@@ -803,7 +809,7 @@ and the tools are in the corner.
 | A seat at the table | make one, rename its player, take it away, let in whoever asks for one, or not | ask for one of the seats on the invite link, by picking their name |
 | The invite | while a seat is free: show it as a code to scan, on their screen or on the table display, and copy the link | |
 | A campaign in one file | export the ones they run, import one as a new campaign | |
-| A map for an AI to read | export any map, with what is hidden on it | |
+| A campaign for an AI to read | export the maps of the ones they run, with what is hidden on them | |
 | Deleting a campaign | delete the ones they run, for good | |
 | Tokens | create anywhere, give any picture, hide, reveal, show to some players, hand to a player | create where there is no fog, give a revealed picture or one of their own: what they put down is their own |
 | The party | put it down on a battle map, say which token is a player's character | put their own character down, say which of their own tokens it is |
@@ -859,7 +865,7 @@ src/lib/server/     database, sessions, and the modules that matter most:
   party.ts            each player's character, read off the tokens that are theirs
   visibility.ts       the only path from the event log to a client, filtered by who it is
   archive.ts, tar.ts  a campaign out to one file and back in, as a stream
-  legend.ts           one map as an AI can read it: a key in words, and what the pictures show
+  legend.ts           a campaign's maps as an AI can read them: a key in words, and what the pictures show
   legend-draw.ts      those pictures, with everything on the map numbered
   db.ts, drivers/     where the database is kept: one driver per kind of place
   storage.ts          where the pictures are kept, behind one small interface

@@ -6,7 +6,7 @@ import { createGuest, registerUser } from './auth';
 import { actorFor, createCampaign, getMembership, joinCampaign } from './campaigns';
 import { openDb, type Db } from './db';
 import { addToGallery, newImageFile } from './gallery';
-import { layoutOf, legendOf } from './legend';
+import { campaignLegend, layoutOf, legendOf, plainName } from './legend';
 import { SIDE } from './legend-draw';
 import { getMapSnapshot } from './queries';
 import { diskStorage, getStorage, setStorage } from './storage';
@@ -156,4 +156,45 @@ test('a map with no picture of its own is drawn on the part it borrows, and a ba
 	const key = text(battle[0].bytes);
 	expect(key).toContain('This describes the battle map “The Cellar”');
 	expect(key).toMatch(/\*\*T1\. Brute\*\*: 16 ft across; cell [A-L]\d+; 5\d\.\d% across, 5\d\.\d% down \(.* ft from the left edge, .* ft from the top\); hidden from the players\./);
+});
+
+test('a campaign comes out as every map of it, each in a folder of its own, behind a list of them', async () => {
+	const files: { name: string; bytes: Uint8Array }[] = [];
+	for await (const file of campaignLegend(db, campaign)) files.push(file);
+	// Each map before the maps its regions lead to.
+	expect(files.map((file) => file.name)).toEqual([
+		'maps.md',
+		'01-The-Sunless-Reach/key.md',
+		'01-The-Sunless-Reach/overview.jpg',
+		'01-The-Sunless-Reach/closeup-G4-I6.jpg',
+		'01-The-Sunless-Reach/closeup-J4-L6.jpg',
+		'01-The-Sunless-Reach/closeup-A7-C9.jpg',
+		'02-Port-Varr/key.md',
+		'02-Port-Varr/overview.jpg',
+		'03-The-Cellar/key.md',
+		'03-The-Cellar/overview.jpg'
+	]);
+
+	const list = text(files[0].bytes);
+	expect(list).toContain('## The maps (3)');
+	expect(list).toContain(
+		[
+			'- `01-The-Sunless-Reach/`: The Sunless Reach, the first map of the campaign',
+			'  - `02-Port-Varr/`: Port Varr',
+			'    - `03-The-Cellar/`: The Cellar, a battle map'
+		].join('\n')
+	);
+	// A key says where the map behind each region is.
+	expect(text(files[1].bytes)).toContain(
+		'**R1. Port Varr**: leads to a map of its own, in the folder `02-Port-Varr`; cells G3 to J6;'
+	);
+	expect(text(files[6].bytes)).toContain(
+		'**R1. The Cellar**: leads to a battle map of its own, in the folder `03-The-Cellar`;'
+	);
+}, 30_000);
+
+test('a folder is named so that any system takes it, and an archive has room for it', () => {
+	expect(plainName('Port Varr: the Old Quay!', 'map')).toBe('Port-Varr-the-Old-Quay');
+	expect(plainName('???', 'map')).toBe('map');
+	expect(plainName('The Long Road '.repeat(10), 'map')).toBe('The-Long-Road-The-Long-Road-The-Long-Roa');
 });

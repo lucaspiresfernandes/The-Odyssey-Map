@@ -23,8 +23,6 @@
 		offline: boolean;
 		onsettings: () => void;
 		onseats: () => void;
-		/** Downloads this map as an AI can read it: see src/lib/server/legend.ts. */
-		onexport: () => void;
 		onexit: () => void;
 		onfind: () => void;
 		onhelp: () => void;
@@ -43,7 +41,6 @@
 		offline,
 		onsettings,
 		onseats,
-		onexport,
 		onexit,
 		onfind,
 		onhelp,
@@ -70,8 +67,7 @@
 				...(isGm
 					? [
 							{ label: 'Map Settings', shortcut: KEY.settings, onclick: onsettings },
-							{ label: 'Seats', shortcut: KEY.seats, onclick: onseats },
-							{ label: 'Export for an AI', onclick: onexport }
+							{ label: 'Seats', shortcut: KEY.seats, onclick: onseats }
 						]
 					: []),
 				{ label: 'Exit', shortcut: KEY.exit, onclick: onexit }

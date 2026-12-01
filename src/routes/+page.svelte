@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
+	import Menu from '#lib/components/Menu.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import ToolButton from '#lib/components/ToolButton.svelte';
 	import type { PageProps } from './$types';
@@ -87,13 +88,18 @@
 								</span>
 							</a>
 							{#if campaign.role === 'gm'}
-								<!-- The whole campaign as one file: a backup, or a world to hand on. -->
-								<ToolButton
+								<!-- The whole campaign as one file, either way: a backup that can be
+								     imported again, or its maps as pictures and words an AI can read. -->
+								<Menu
 									icon="download"
 									label="Export the campaign"
-									hint="One file: its maps and its pictures"
-									href="/c/{campaign.id}/export"
-									download
+									small={false}
+									align="end"
+									tip="top"
+									items={[
+										{ label: 'As a backup', href: `/c/${campaign.id}/export`, download: true },
+										{ label: 'For an AI to read', href: `/c/${campaign.id}/legend`, download: true }
+									]}
 								/>
 								<!-- Asks first: there is no undo for this one. -->
 								<ToolButton

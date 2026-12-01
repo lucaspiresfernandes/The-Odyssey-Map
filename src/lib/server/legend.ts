@@ -13,6 +13,9 @@
 // picture of the whole map there are close-ups of its parts, with the same
 // numbers and the same grid, for the parts that have something small in them.
 //
+// A campaign is handed over as all of its maps, each in a folder of its
+// own, with a list of the folders in front: see `campaignLegend`.
+//
 // It is the GM's, like the export of a campaign: it holds what is hidden.
 // The pictures are drawn in src/lib/server/legend-draw.ts.
 
@@ -26,7 +29,9 @@ import {
 	type Rect,
 	type Token
 } from '../shared/types';
+import type { Db } from './db';
 import { drawPart, SIDE, type Scene } from './legend-draw';
+import { getMapSnapshot } from './queries';
 
 /** One of the files a map is handed over as. */
 export interface LegendFile {
@@ -114,11 +119,14 @@ function cellsOf(layout: Layout, box: Rect): string {
 /**
  * A map as an AI can read it: `key.md`, which says what is where, the
  * picture of the whole map, and the close-ups of a big one. `snapshot` is
- * the map as the GM sees it.
+ * the map as the GM sees it. `folders` says where the other maps of the
+ * campaign are, by id, when they are handed over beside this one: the key
+ * then says which folder each region leads to.
  */
 export async function legendOf(
 	snapshot: MapSnapshot,
-	campaign: { name: string; date: string }
+	campaign: { name: string; date: string },
+	folders: ReadonlyMap<string, string> = new Map()
 ): Promise<LegendFile[]> {
 	const { map } = snapshot;
 
@@ -304,8 +312,10 @@ export async function legendOf(
 			const around = regions.filter(
 				(other) => other.id !== region.id && region.points.every((point) => holds(other.points, point))
 			);
+			const folder = folders.get(region.targetMapId);
 			const facts = [
-				`leads to a ${region.kind === 'battle' ? 'battle map' : 'map'} of its own`,
+				`leads to a ${region.kind === 'battle' ? 'battle map' : 'map'} of its own` +
+					(folder ? `, in the folder \`${folder}\`` : ''),
 				cellsOf(layout, box),
 				`its middle at ${where(middle)}`,
 				...(scale
@@ -373,4 +383,70 @@ export async function legendOf(
 		files.push({ name: closeUp.name, bytes: await drawPart(scene, closeUp.view) });
 	}
 	return files;
+}
+
+/** A name any system will take for a file or a folder, made from the name of a thing. */
+export function plainName(name: string, otherwise: string): string {
+	const plain = name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+	// Short enough that a folder and a file in it fit the name an archive allows.
+	return plain.slice(0, 40).replace(/-+$/, '') || otherwise;
+}
+
+/**
+ * A whole campaign as an AI can read it: every map of it in a folder of its
+ * own, as `legendOf` hands one over, behind `maps.md`, which says which
+ * folder is which map and how the maps lead into each other.
+ *
+ * The files come one map at a time, each drawn when it is asked for, so a
+ * campaign of many maps is never in memory whole.
+ */
+export async function* campaignLegend(
+	db: Db,
+	campaign: { id: string; name: string; date: string; rootMapId: string }
+): AsyncGenerator<LegendFile> {
+	// The maps as the GM sees them, from the first one inwards: each map
+	// before the maps its regions lead to.
+	const chapters: { snapshot: MapSnapshot; folder: string; depth: number; hidden: boolean }[] = [];
+	const seen = new Set<string>();
+	const walk = (mapId: string, depth: number, hidden: boolean) => {
+		if (seen.has(mapId)) return;
+		seen.add(mapId);
+		const snapshot = getMapSnapshot(db, campaign.id, mapId, 'gm');
+		if (!snapshot) return;
+		const count = String(chapters.length + 1).padStart(2, '0');
+		chapters.push({ snapshot, folder: `${count}-${plainName(snapshot.map.name, 'map')}`, depth, hidden });
+		for (const region of snapshot.regions) walk(region.targetMapId, depth + 1, hidden || region.hidden);
+	};
+	walk(campaign.rootMapId, 0, false);
+	const folders = new Map(chapters.map((chapter) => [chapter.snapshot.map.id, chapter.folder]));
+
+	const lines = [
+		`# ${campaign.name}: its maps`,
+		'',
+		`This is the campaign “${campaign.name}”, taken out of The Odyssey Map on ${new Date().toISOString().slice(0, 10)}.` +
+			(campaign.date ? ` The date in the world is “${campaign.date}”.` : ''),
+		'',
+		'Every map of the campaign has a folder of its own here. In each, `key.md` says how to read the pictures beside it, and what everything on that map is and where it stands.',
+		'',
+		`## The maps (${chapters.length})`,
+		'',
+		'A map set in under another is reached through a region of that one.',
+		'',
+		...chapters.map(({ snapshot, folder, depth, hidden }) => {
+			const facts = [
+				...(depth === 0 ? ['the first map of the campaign'] : []),
+				...(snapshot.map.kind === 'battle' ? ['a battle map'] : []),
+				...(hidden ? ['hidden from the players'] : [])
+			];
+			return `${'  '.repeat(depth)}- \`${folder}/\`: ${[snapshot.map.name, ...facts].join(', ')}`;
+		}),
+		''
+	];
+	yield { name: 'maps.md', bytes: new TextEncoder().encode(lines.join('\n')) };
+
+	for (const { snapshot, folder } of chapters) {
+		for (const file of await legendOf(snapshot, campaign, folders)) {
+			yield { name: `${folder}/${file.name}`, bytes: file.bytes };
+		}
+	}
 }
