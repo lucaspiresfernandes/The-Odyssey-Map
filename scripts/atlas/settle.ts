@@ -9,12 +9,14 @@
 //
 // The patches are taken as where the settlements are and how big, not as
 // their exact outlines: see grow(). Each settlement is joined by road to
-// the ones next to it.
+// the ones next to it. A road crosses a river by a bridge of its own
+// making, and the sea only where a bridge was drawn for it: see bridges.ts.
 //
 // Everything is worked out once, in survey cells, so the world's map and a
 // region's closer one show the same streets and the same roofs.
 
 import sharp from 'sharp';
+import { bridgeParts, shoreToShore, type Span } from './bridges.ts';
 import { blur, clamp, distanceTo, fbm, sample, sampleLinear, smoothstep, type Grid } from './fields.ts';
 import { AWNINGS, notable, REACH, TASTE, type Kind } from './notable.ts';
 import { riverHalfWidth, type View } from './paint.ts';
@@ -251,6 +253,8 @@ export interface Building {
 	round: boolean;
 	/** A flat roof, or anything else with no ridge to it: a stall's awning, a pond. */
 	flat?: boolean;
+	/** How brightly it is lit, when that is not to depend on the ground under its middle: a bridge, which has the sea there. */
+	sun?: number;
 }
 
 /** A piece of ground laid out for something: a garden, a graveyard, a paved yard. */
@@ -347,6 +351,9 @@ const CITY = 350;
 
 /** How far a city's fields reach, in cells: they thin out over about twice this from its edge. A bigger city reaches further. */
 const FARMS = 28;
+
+/** How hard a way may be, from the end of a bridge no road crosses to the nearest road or city, and still be laid: about this many cells of level ground. */
+const SPUR = 300;
 
 /** How much of the ground around a spot the old map drew as mountains, for it to count as being on one. */
 const MOUNTAIN = 0.3;
@@ -450,7 +457,7 @@ function grow(drawn: Grid, people: Uint8Array, seed: number): { density: Grid; c
 	return { density, core, people: folk, spots, passed };
 }
 
-export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: number, log: (line: string) => void): Town {
+export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: number, log: (line: string) => void, strokes: Span[] = []): Town {
 	const { w, h } = survey;
 	const { density: D, core, people, spots, passed } = grow(heat.density, heat.people, seed);
 	log(spots.length + ' cities read from the heatmap; ' + passed + ' smaller patches passed over');
@@ -483,6 +490,7 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 	const land = (x: number, y: number, margin: number) =>
 		coastAt(survey.coast, x, y, seed, 0.125) > margin && sample(survey.lake, x, y) + 0.5 * fbm(x / 6, y / 6, seed + 90, 2) < -margin * 0.7;
 	const dry = (x: number, y: number, margin: number) => land(x, y, margin) && !stream[cell(x, y)];
+	const bridges = strokes.map((stroke) => shoreToShore(stroke, (x, y) => land(x, y, 0)));
 
 	const buildings: Building[] = [];
 	const lanes: Lane[] = [];
@@ -565,10 +573,31 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 
 		// The way is found over a grid of every second cell: round the hills, over as few rivers as will do.
 		const walk = new Int8Array(gw * gh);
+		// A bridge is a row of cells over the water that can be walked too: which bridge's, counted from one.
+		// It is stepped onto and off at its two ends only, and those are kept as the exact spots the bridge ends at.
+		const deck = new Uint16Array(gw * gh);
+		const gate = new Map<number, [number, number]>();
+		const crossed = new Uint8Array(bridges.length);
+		const at = (x: number, y: number) => clamp(Math.floor(y / 2), 0, gh - 1) * gw + clamp(Math.floor(x / 2), 0, gw - 1);
+		bridges.forEach(({ ax, ay, bx, by }, b) => {
+			const far = Math.hypot(bx - ax, by - ay);
+			for (let t = 0; t <= far; t += 0.5) {
+				const x = ax + ((bx - ax) * t) / (far || 1);
+				const y = ay + ((by - ay) * t) / (far || 1);
+				if (!deck[at(x, y)]) deck[at(x, y)] = b + 1;
+				// Houses keep off it, as they do off a road.
+				way[cell(x, y)] = 1;
+			}
+			deck[at(ax, ay)] = deck[at(bx, by)] = b + 1;
+			gate.set(at(ax, ay), [ax, ay]);
+			gate.set(at(bx, by), [bx, by]);
+		});
 		const open = (n: number) => {
+			if (deck[n]) return true;
 			if (!walk[n]) walk[n] = land((n % gw) * 2 + 1, ((n / gw) | 0) * 2 + 1, 0.5) ? 1 : -1;
 			return walk[n] > 0;
 		};
+		const onto = (a: number, b: number) => deck[a] === deck[b] || ((!deck[a] || gate.has(a)) && (!deck[b] || gate.has(b)));
 		const under = (n: number) => (((n / gw) | 0) * 2 + 1) * w + (n % gw) * 2 + 1;
 		const trod = new Uint8Array(gw * gh);
 		const high = terrain.height.d;
@@ -577,23 +606,31 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 			if (!joins.has(a)) joins.set(a, []);
 			if (!joins.get(a)!.includes(b)) joins.get(a)!.push(b);
 		};
-		let laid = 0;
-		for (const [far, a, b] of links) {
-			const [sx, sy] = ends[a];
-			const [tx, ty] = ends[b];
-			const x0 = Math.max(0, Math.floor((Math.min(sx, tx) - 70) / 2));
-			const x1 = Math.min(gw - 1, Math.ceil((Math.max(sx, tx) + 70) / 2));
-			const y0 = Math.max(0, Math.floor((Math.min(sy, ty) - 70) / 2));
-			const y1 = Math.min(gh - 1, Math.ceil((Math.max(sy, ty) + 70) / 2));
+		// Where the cities' roads start from.
+		const hub = new Uint8Array(gw * gh);
+		for (const [x, y] of ends) hub[at(x, y)] = 1;
+		/**
+		 * Lays a road along the easiest way from one spot to another, unless that way costs more than `most`.
+		 * With no other spot given, the first is the end of a bridge, and the road goes from there to the
+		 * nearest road or city, by any way but over that bridge.
+		 */
+		const lay = (sx: number, sy: number, most: number, to: [number, number] | null): boolean => {
+			const [tx, ty] = to ?? [sx, sy];
+			const room = to ? 70 : 100;
+			const x0 = Math.max(0, Math.floor((Math.min(sx, tx) - room) / 2));
+			const x1 = Math.min(gw - 1, Math.ceil((Math.max(sx, tx) + room) / 2));
+			const y0 = Math.max(0, Math.floor((Math.min(sy, ty) - room) / 2));
+			const y1 = Math.min(gh - 1, Math.ceil((Math.max(sy, ty) + room) / 2));
 			const bw = x1 - x0 + 1;
 			const bh = y1 - y0 + 1;
 			const cost = new Float32Array(bw * bh).fill(Infinity);
 			const from = new Int32Array(bw * bh).fill(-1);
 			const start = (clamp(Math.floor(sy / 2), y0, y1) - y0) * bw + clamp(Math.floor(sx / 2), x0, x1) - x0;
-			const goal = (clamp(Math.floor(ty / 2), y0, y1) - y0) * bw + clamp(Math.floor(tx / 2), x0, x1) - x0;
+			let goal = (clamp(Math.floor(ty / 2), y0, y1) - y0) * bw + clamp(Math.floor(tx / 2), x0, x1) - x0;
+			const shun = to ? 0 : deck[at(sx, sy)];
 			const gx = goal % bw;
 			const gy = (goal / bw) | 0;
-			const left = (n: number) => 0.8 * Math.hypot((n % bw) - gx, ((n / bw) | 0) - gy);
+			const left = (n: number) => (to ? 0.8 * Math.hypot((n % bw) - gx, ((n / bw) | 0) - gy) : 0);
 			// A heap of the places still to look from, the most promising on top.
 			const heapN: number[] = [];
 			const heapF: number[] = [];
@@ -640,13 +677,15 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 				const n = pop();
 				if (settled[n]) continue;
 				settled[n] = 1;
-				if (n === goal) {
+				const lx = n % bw;
+				const ly = (n / bw) | 0;
+				const G = (ly + y0) * gw + lx + x0;
+				if (to ? n === goal : n !== start && (trod[G] || hub[G])) {
+					goal = n;
 					found = true;
 					break;
 				}
-				const lx = n % bw;
-				const ly = (n / bw) | 0;
-				const cg = under((ly + y0) * gw + lx + x0);
+				const cg = under(G);
 				for (let dy = -1; dy <= 1; dy++) {
 					for (let dx = -1; dx <= 1; dx++) {
 						const mx = lx + dx;
@@ -655,13 +694,15 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 						const m = my * bw + mx;
 						if (settled[m]) continue;
 						const N = (my + y0) * gw + mx + x0;
-						if (!open(N)) continue;
+						if (!open(N) || !onto(G, N) || (shun && deck[N] === shun)) continue;
 						const cn = under(N);
 						const len = dx && dy ? 2.83 : 2;
 						const rise = Math.abs(high[cn] - high[cg]) / len;
 						let step = len * (1 + Math.min(30, (rise / 0.004) ** 2));
 						if (stream[cn]) step += stream[cg] ? len * 2 : 14;
-						if (trod[N]) step *= 0.4;
+						// Along a bridge the going is level and easy: that is what it was built for.
+						if (deck[N] && deck[N] === deck[G]) step = len * 0.6;
+						else if (trod[N]) step *= 0.4;
 						else if (D.d[cn] > 0.3) step *= 0.8;
 						if (cost[n] + step < cost[m]) {
 							cost[m] = cost[n] + step;
@@ -672,19 +713,42 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 				}
 			}
 			// No way by land, or one so hard nobody would build it.
-			if (!found || cost[goal] > far * 9) continue;
-			laid++;
+			if (!found || cost[goal] > most) return false;
 			for (let n = goal; from[n] >= 0; n = from[n]) {
 				const A = (((n / bw) | 0) + y0) * gw + (n % bw) + x0;
 				const B = (((from[n] / bw) | 0) + y0) * gw + (from[n] % bw) + x0;
 				trod[A] = trod[B] = 1;
+				// The bridge itself is the road over the water: no line is drawn along it.
+				if (deck[A] && deck[A] === deck[B]) {
+					crossed[deck[A] - 1] = 1;
+					continue;
+				}
 				join(A, B);
 				join(B, A);
 			}
+			return true;
+		};
+		let laid = 0;
+		for (const [far, a, b] of links) if (lay(ends[a][0], ends[a][1], far * 9, ends[b])) laid++;
+		// A bridge that no road between two cities came to cross is still on the way to somewhere:
+		// each end of it is joined to the nearest road or city, if there is one within reach.
+		let led = 0;
+		bridges.forEach(({ ax, ay, bx, by }, b) => {
+			if (crossed[b]) return;
+			let joined = 0;
+			if (trod[at(ax, ay)] || lay(ax, ay, SPUR, null)) joined++;
+			if (trod[at(bx, by)] || lay(bx, by, SPUR, null)) joined++;
+			if (joined) led++;
+		});
+		if (bridges.length) {
+			const over = crossed.reduce((sum, c) => sum + c, 0);
+			log(`${bridges.length} bridges over the sea: ${over} on a road between two cities, ${led} more joined to the roads`);
 		}
 
 		// What was trodden is a web. Each stretch of it between two forks becomes one smooth line.
+		// A road comes to a bridge at the very spot the bridge ends, and stops there.
 		const where = (n: number): [number, number] => {
+			if (gate.has(n)) return gate.get(n)!;
 			const x = (n % gw) * 2 + 1;
 			const y = ((n / gw) | 0) * 2 + 1;
 			return [x + 0.9 * fbm(x / 7, y / 7, seed + 51, 2), y + 0.9 * fbm(x / 7, y / 7, seed + 52, 2)];
@@ -701,7 +765,7 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 			done.add(key(a, b));
 			let prev = a;
 			let cur = b;
-			while (joins.get(cur)!.length === 2) {
+			while (joins.get(cur)!.length === 2 && !gate.has(cur)) {
 				const [p, q] = joins.get(cur)!;
 				const next = p === prev ? q : p;
 				if (done.has(key(cur, next))) break;
@@ -751,7 +815,7 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 			}
 			roads.push({ points: Float32Array.from(pts), bridge });
 		};
-		for (const [n, list] of joins) if (list.length !== 2) for (const m of list) if (!done.has(key(n, m))) stretch(n, m);
+		for (const [n, list] of joins) if (list.length !== 2 || gate.has(n)) for (const m of list) if (!done.has(key(n, m))) stretch(n, m);
 		for (const [n, list] of joins) for (const m of list) if (!done.has(key(n, m))) stretch(n, m);
 		log(`${laid} roads laid between neighbours, ${Math.round(length)} cells of them`);
 	}
@@ -1077,6 +1141,8 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 	for (const [x, y, r] of squares) footing.d[cell(x, y)] += 3 * r * r;
 	const clear = blur(footing, 1.7);
 	for (let i = 0; i < w * h; i++) clear.d[i] = clamp(clear.d[i] * 5);
+	// The bridges last: they stand over the water, and bare no ground.
+	for (const bridge of bridges) buildings.push(...bridgeParts(bridge));
 	return { w, h, clear, people, buildings, lanes: used, squares, plots, felt: blur(D, FARMS), roads };
 }
 
@@ -1111,11 +1177,17 @@ export function drawTown(rgb: Uint8Array, view: View, town: Town) {
 	const n = width * height;
 
 	// How the ground under each building is lit, before anything is drawn on it: a roof on a dark slope is darker too.
-	const visible = town.buildings.filter(
-		(b) => b.x > view.x0 - 6 && b.x < view.x1 + 6 && b.y > view.y0 - 6 && b.y < view.y1 + 6
-	);
+	// A long one, a bridge, may reach into the view from far outside it.
+	const visible = town.buildings.filter((b) => {
+		const reach = 6 + Math.max(b.hl, b.hw);
+		return b.x > view.x0 - reach && b.x < view.x1 + reach && b.y > view.y0 - reach && b.y < view.y1 + reach;
+	});
 	const sun = new Float32Array(visible.length);
 	for (let j = 0; j < visible.length; j++) {
+		if (visible[j].sun) {
+			sun[j] = visible[j].sun!;
+			continue;
+		}
 		const x = clamp(Math.floor((visible[j].x - view.x0) * k), 0, width - 1);
 		const y = clamp(Math.floor((visible[j].y - view.y0) * k), 0, height - 1);
 		const i = (y * width + x) * 3;

@@ -3,11 +3,13 @@
 //   bun scripts/atlas/ploania.ts                  everything, into maps/ploania/
 //   bun scripts/atlas/ploania.ts --only Velmir    one map ("world" for the whole)
 //   bun scripts/atlas/ploania.ts --draft          small and quick, to look at
-//   bun scripts/atlas/ploania.ts --fresh          rebuild the terrain, not reuse it
+//   bun scripts/atlas/ploania.ts --fresh          rebuild the terrain (and --hd's fine ground), not reuse it
 //   bun scripts/atlas/ploania.ts --settle <file>  build towns where a heatmap says (see settle.ts)
+//   bun scripts/atlas/ploania.ts --bridges <file> with --settle: bridge the sea where a heatmap says (see bridges.ts)
 //   bun scripts/atlas/ploania.ts --out <folder>   somewhere other than maps/ploania/
 //
 //   bun scripts/atlas/ploania.ts --hd             only the world, three times the size: one map for everything
+//   bun scripts/atlas/ploania.ts --threads <n>    with --hd: how many threads paint it, when not as many as the machine has cores for
 //
 // With --settle each city has fields around it; add --wild to leave the land as grass.
 // --only takes several names with commas between them.
@@ -17,13 +19,17 @@
 // this file: each close-up is the box around its region, which is the part
 // of the world the app shows for a region with no picture of its own.
 
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import sharp from 'sharp';
+import { readStrokes } from './bridges.ts';
 import { fbm, smoothstep } from './fields.ts';
 import { paint, prepare, type View } from './paint.ts';
+import type { Window, World } from './piece.ts';
 import { drawTown, farmsOf, groundOf, readHeat, settle } from './settle.ts';
 import { survey as readSurvey } from './survey.ts';
-import { buildTerrain, refine, type River, type Terrain } from './terrain.ts';
+import { buildTerrain, refine, type Patch, type River, type Terrain } from './terrain.ts';
 
 const SOURCE = 'data/uploads/F12oYsSXEh-0Y5VsNj0fWnc.webp';
 const CACHE = 'maps/.cache';
@@ -100,7 +106,13 @@ async function terrainOf(): Promise<Terrain> {
 const terrain = await terrainOf();
 const fields = prepare(survey, terrain);
 const heat = value('settle');
-const town = heat ? settle(survey, terrain, await readHeat(heat, W, H), SEED, log) : null;
+const spans = value('bridges');
+if (spans && !heat) {
+	// A bridge is part of the roads, and the roads are laid between the cities.
+	console.error('--bridges needs --settle: bridges are built along with the towns');
+	process.exit(1);
+}
+const town = heat ? settle(survey, terrain, await readHeat(heat, W, H), SEED, log, spans ? await readStrokes(spans, W, H) : []) : null;
 const built = town ? groundOf(town) : undefined;
 const farms = town && !flag('wild') ? farmsOf(town) : undefined;
 
@@ -144,31 +156,88 @@ async function save(name: string, view: View) {
 }
 
 /**
+ * The ground of the whole world worked out twice as fine, for the big map.
+ * It comes from the old map and the terrain and nothing else, so it is
+ * kept from one run to the next: towns and bridges can be drawn over and
+ * over without working it out again. A terrain built since then, or
+ * --fresh, has it worked out anew.
+ */
+async function fineGround(): Promise<Patch> {
+	const CELL = 0.5;
+	const file = `${CACHE}/ground.bin`;
+	const w = W / CELL;
+	const h = H / CELL;
+	const kept = existsSync(file) ? statSync(file) : null;
+	if (!flag('fresh') && kept && kept.size === w * h * 4 && kept.mtimeMs > statSync(`${CACHE}/heights.bin`).mtimeMs) {
+		log('ground reused');
+		return { x0: 0, y0: 0, cell: CELL, grid: { w, h, d: new Float32Array(await Bun.file(file).arrayBuffer()) } };
+	}
+	const ground = refine(survey, terrain, [0, 0, W, H], CELL, SEED);
+	log(`ground worked out at ${ground.grid.w}x${ground.grid.h}`);
+	await Bun.write(file, ground.grid.d);
+	return ground;
+}
+
+/**
+ * Moves every array of numbers in a thing into memory that threads share,
+ * so that handing the thing to a thread copies none of them.
+ */
+function share(thing: unknown, moved = new Map<unknown, unknown>()) {
+	if (!thing || typeof thing !== 'object') return;
+	for (const [key, value] of Object.entries(thing)) {
+		if (!ArrayBuffer.isView(value)) {
+			share(value, moved);
+			continue;
+		}
+		if (value.buffer instanceof SharedArrayBuffer) continue;
+		if (!moved.has(value)) {
+			const from = value as Float32Array;
+			const to = new (from.constructor as Float32ArrayConstructor)(new SharedArrayBuffer(from.byteLength));
+			to.set(from);
+			moved.set(value, to);
+		}
+		(thing as Record<string, unknown>)[key] = moved.get(value);
+	}
+}
+
+/**
  * The whole world at three times the size, sharp enough to stand in for
  * every region's own map. It is far too big to paint in one go, so it is
- * painted a piece at a time, each with a strip of its neighbours around it
- * so that hills and shadows meet across the joins, and put together.
+ * painted in pieces, each with a strip of its neighbours around it so that
+ * hills and shadows meet across the joins, and put together.
+ *
+ * No piece needs another, so they are painted several at once, by as
+ * many threads as the machine has cores for (see piece.ts), each taking
+ * the next piece not yet begun.
  *
  * WebP stops at 16383 pixels a side, so the big one is a JPEG, with a
  * WebP as large as that format goes beside it.
  */
 async function saveHd() {
 	const TIMES = 3;
-	const PIECE = 4096;
+	// Small enough that a thread for every core does not need much memory between them.
+	const PIECE = 2048;
 	const AROUND = 48;
 	const width = WORLD.width * TIMES;
 	const height = WORLD.height * TIMES;
-	const ground = refine(survey, terrain, [0, 0, W, H], 0.5, SEED);
-	log(`ground worked out at ${ground.grid.w}x${ground.grid.h}`);
-	const whole = new Uint8Array(width * height * 3);
+	const ground = await fineGround();
+
+	interface Piece {
+		left: number;
+		top: number;
+		/** The corner of what is painted for it, which is the piece and the strip around it. */
+		px0: number;
+		py0: number;
+		window: Window;
+	}
+	const pieces: Piece[] = [];
 	for (let top = 0; top < height; top += PIECE) {
 		for (let left = 0; left < width; left += PIECE) {
 			const px0 = Math.max(0, left - AROUND);
 			const py0 = Math.max(0, top - AROUND);
 			const px1 = Math.min(width, left + PIECE + AROUND);
 			const py1 = Math.min(height, top + PIECE + AROUND);
-			const view: View = {
-				ground,
+			const window: Window = {
 				x0: (px0 * W) / width,
 				y0: (py0 * H) / height,
 				x1: (px1 * W) / width,
@@ -178,16 +247,43 @@ async function saveHd() {
 				riverLeast: 900,
 				seed: SEED
 			};
-			const rgb = paint(fields, { ...view, built, farms });
-			if (town) drawTown(rgb, view, town);
-			const across = Math.min(PIECE, width - left);
-			for (let y = top; y < Math.min(top + PIECE, height); y++) {
-				const from = ((y - py0) * view.width + (left - px0)) * 3;
-				whole.set(rgb.subarray(from, from + across * 3), (y * width + left) * 3);
-			}
-			log(`piece at ${left}, ${top}`);
+			pieces.push({ left, top, px0, py0, window });
 		}
 	}
+
+	const world: World = { fields, ground, town, wild: flag('wild') };
+	share(world);
+	// Two fewer than the machine could run at once, which was measured to be the quickest:
+	// this thread needs room too, to take the pieces in as they come.
+	const threads = Math.max(1, Math.min(pieces.length, Number(value('threads')) || availableParallelism() - 2));
+	log(`painting ${pieces.length} pieces on ${threads} threads`);
+	const whole = new Uint8Array(width * height * 3);
+	await new Promise<void>((done, failed) => {
+		let begun = 0;
+		let painted = 0;
+		for (let t = 0; t < threads; t++) {
+			const painter = new Worker(new URL('./piece.ts', import.meta.url), { workerData: world });
+			let piece: Piece;
+			const next = () => {
+				if (begun === pieces.length) return void painter.terminate();
+				piece = pieces[begun++];
+				painter.postMessage(piece.window);
+			};
+			painter.on('error', failed);
+			painter.on('message', (rgb: Uint8Array) => {
+				const { left, top, px0, py0, window } = piece;
+				const across = Math.min(PIECE, width - left);
+				for (let y = top; y < Math.min(top + PIECE, height); y++) {
+					const from = ((y - py0) * window.width + (left - px0)) * 3;
+					whole.set(rgb.subarray(from, from + across * 3), (y * width + left) * 3);
+				}
+				if (++painted % 12 === 0 || painted === pieces.length) log(`${painted} pieces painted`);
+				if (painted === pieces.length) done();
+				next();
+			});
+			next();
+		}
+	});
 	const raw = { raw: { width, height, channels: 3 as const }, limitInputPixels: false as const };
 	// Not progressive: a server cutting this into tiles can then read it a strip
 	// at a time, in about a twelfth of the memory.
