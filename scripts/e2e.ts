@@ -433,10 +433,21 @@ async function run() {
 		form.set('file', new File([bytes], name, { type: 'image/png' }));
 		return form;
 	};
-	/** Adds a picture from a file of this name, and returns it as the gallery has it under `name`. */
+	/**
+	 * Adds a picture from a file of this name, and returns it as the gallery has
+	 * it under `name`. A big map image is answered before it is in: it is
+	 * cut into tiles first, and the gallery is read until it is there.
+	 */
 	const add = async (kind: string, bytes: BlobPart, fileName: string, name: string) => {
 		const response = await gm.request(galleryPath, { method: 'POST', body: picture(kind, bytes, fileName) });
-		const items: any[] = (await response.json().catch(() => null))?.items ?? [];
+		let answer = await response.json().catch(() => null);
+		for (let tries = 0; response.ok && answer?.preparing?.some((item: any) => item.name === name); tries++) {
+			if (answer.preparing.some((item: any) => item.name === name && item.error)) break;
+			if (tries === 100) break;
+			await pause(200);
+			answer = await (await gm.request(galleryPath)).json();
+		}
+		const items: any[] = answer?.items ?? [];
 		return { status: response.status, item: items.find((item) => item.name === name) };
 	};
 	const spare = (await add('map', pixels, 'Sunless_Reach.png', 'Sunless Reach')).item;

@@ -25,7 +25,8 @@
 		type EncountersResponse,
 		type GalleryItem,
 		type GalleryKind,
-		type GalleryResponse
+		type GalleryResponse,
+		type PreparingItem
 	} from '#lib/shared/types.ts';
 	import EncounterShelf from './EncounterShelf.svelte';
 	import Modal from './Modal.svelte';
@@ -93,6 +94,8 @@
 
 	/** Null until the gallery has been read. */
 	let items = $state<GalleryItem[] | null>(null);
+	/** The map images the GM sent that are still being cut into tiles, or failed to be. */
+	let preparing = $state<PreparingItem[]>([]);
 	/** The encounters, for the storeroom. Null until they have been read. */
 	let encounters = $state<Encounter[] | null>(null);
 	let error = $state('');
@@ -105,6 +108,7 @@
 	let fileInput = $state<HTMLInputElement>();
 
 	const shelf = $derived(items?.filter((item) => item.kind === shown) ?? []);
+	const coming = $derived(preparing.filter((item) => item.kind === shown));
 
 	/** Asks the gallery for something. Every answer is the gallery as it is afterwards. */
 	async function ask(path: string, init?: RequestInit): Promise<boolean> {
@@ -115,6 +119,7 @@
 				throw new Error(result?.error ?? "The gallery couldn't be reached.");
 			}
 			items = result.items;
+			preparing = result.preparing ?? [];
 			return true;
 		} catch (err) {
 			error = (err as Error).message;
@@ -124,6 +129,15 @@
 
 	$effect(() => {
 		ask('');
+	});
+
+	// While a map image is being cut into tiles, the gallery is read again
+	// every few seconds, to show it the moment it is in.
+	const waiting = $derived(preparing.some((item) => item.error === null));
+	$effect(() => {
+		if (!waiting) return;
+		const timer = setInterval(() => ask(''), 3000);
+		return () => clearInterval(timer);
 	});
 
 	// The encounters are read along with the pictures, so their shelf can say
@@ -200,6 +214,12 @@
 		removing = null;
 		error = '';
 		await ask(`/${item.id}`, { method: 'DELETE' });
+	}
+
+	/** Lets go of a map image that failed to go in, once the GM has read why. */
+	async function dismiss(item: PreparingItem) {
+		error = '';
+		await ask(`/${encodeURIComponent(item.file)}`, { method: 'DELETE' });
 	}
 
 	function dropped(event: DragEvent) {
@@ -328,6 +348,36 @@
 				</li>
 			{/if}
 
+			<!-- Map images on their way in: they can't be picked until their tiles are cut. -->
+			{#each coming as item (item.file)}
+				<li class="relative grid content-start gap-1.5">
+					<div
+						class={[
+							'grid aspect-4/3 w-full place-items-center rounded-lg border-2 border-dashed px-3 text-center text-[13px]',
+							item.error ? 'border-danger/60 text-cream' : 'border-line text-muted'
+						]}
+						role="status"
+					>
+						{#if item.error}
+							{item.error}
+						{:else if item.cutting}
+							<span class="animate-pulse">Preparing… a big image can take minutes.</span>
+						{:else}
+							Waiting for the images before it.
+						{/if}
+					</div>
+					<span class="truncate px-1 py-0.5 text-center text-[13px] text-muted">{item.name}</span>
+					{#if item.error}
+						<button
+							class="absolute top-1 right-1 grid size-6.5 cursor-pointer place-items-center rounded-full border bg-night/85 text-base leading-none text-muted hover:text-cream touch:size-9"
+							aria-label="Dismiss {item.name}"
+							title="Dismiss"
+							onclick={() => dismiss(item)}>x</button
+						>
+					{/if}
+				</li>
+			{/each}
+
 			{#each shelf as item (item.id)}
 				<li class="group relative grid content-start gap-1.5">
 					{#if onpick}
@@ -438,7 +488,7 @@
 
 		{#if items === null && !error}
 			<p class="text-sm text-muted">Opening the gallery…</p>
-		{:else if items && shelf.length === 0}
+		{:else if items && shelf.length === 0 && coming.length === 0}
 			<p class="text-sm text-muted">
 				{#if readonly}
 					Nothing here yet. The GM hasn't shared any pictures with the table: add one of your own

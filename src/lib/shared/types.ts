@@ -757,12 +757,29 @@ export interface FindResponse {
   entries: FindEntry[];
 }
 
+/**
+ * A map image the GM sent that is not in the gallery yet: it is being cut
+ * into tiles first, or waiting its turn to be, or it couldn't be.
+ */
+export interface PreparingItem {
+  /** What it will be kept as. A failed one is dismissed by it. */
+  file: string;
+  kind: GalleryKind;
+  name: string;
+  /** Being cut now. Otherwise it is waiting for the ones sent before it, or it failed. */
+  cutting: boolean;
+  /** Why it couldn't be put in the gallery, for the GM to read and dismiss. */
+  error: string | null;
+}
+
 /** What the gallery endpoints answer with. */
 export interface GalleryResponse {
   ok: boolean;
   error?: string;
   /** The gallery as it is now, after whatever was asked for. */
   items?: GalleryItem[];
+  /** For the GM: the map images on their way in. */
+  preparing?: PreparingItem[];
 }
 
 /**

@@ -13,6 +13,7 @@ import {
 	newImageFile,
 	requireRoomFor
 } from '#lib/server/gallery.ts';
+import { prepare, shelves } from '#lib/server/preparing.ts';
 import { requireMemberApi } from '#lib/server/session.ts';
 import { getStorage } from '#lib/server/storage.ts';
 import {
@@ -20,7 +21,6 @@ import {
 	shrunk,
 	sniffImage,
 	thumbOf,
-	tilesOf,
 	tooHeavy,
 	uploadKey,
 	type ImageFormat
@@ -36,7 +36,7 @@ function refuse(status: number, error: string) {
 // Looking is for everyone at the table: each is sent what they may see.
 export const GET: RequestHandler = (event) => {
 	const { actor } = requireMemberApi(event, event.params.campaign!);
-	return Response.json({ ok: true, items: listGallery(getDb(), actor) } satisfies GalleryResponse);
+	return Response.json(shelves(listGallery(getDb(), actor), actor) satisfies GalleryResponse);
 };
 
 export const POST: RequestHandler = async (event) => {
@@ -109,11 +109,24 @@ export const POST: RequestHandler = async (event) => {
 	const file = newImageFile(extension);
 	const storage = getStorage();
 	await storage.put(uploadKey(file), picture.bytes);
+	const db = getDb();
+	const kept = {
+		kind,
+		name: nameFromFile(upload.name),
+		file,
+		width: picture.width,
+		height: picture.height
+	};
+
+	// A big image is cut into tiles before it goes in, which can take longer
+	// than the upload is let sit silent: it is answered now, and the picture
+	// joins the gallery when its tiles are done. See server/preparing.ts.
+	if (kind === 'map' && tileLevels(picture.width, picture.height) > 0) {
+		prepare(db, actor, kept);
+		return Response.json(shelves(listGallery(db, actor), actor) satisfies GalleryResponse);
+	}
 
 	try {
-		// A big image is cut into tiles before it can be picked, so that it is
-		// ready to be looked at the moment it is laid under a map.
-		if (kind === 'map' && tileLevels(picture.width, picture.height) > 0) await tilesOf(file);
 		await thumbOf(file);
 	} catch (err) {
 		await storage.remove(uploadKey(file));
@@ -121,18 +134,11 @@ export const POST: RequestHandler = async (event) => {
 		return refuse(500, "The image couldn't be prepared. The server's output says why.");
 	}
 
-	const db = getDb();
 	try {
-		addToGallery(db, actor, {
-			kind,
-			name: nameFromFile(upload.name),
-			file,
-			width: picture.width,
-			height: picture.height
-		});
+		addToGallery(db, actor, kept);
 		// Whoever has the gallery or the dock open reads it again.
 		galleryChanged(actor.campaignId);
-		return Response.json({ ok: true, items: listGallery(db, actor) } satisfies GalleryResponse);
+		return Response.json(shelves(listGallery(db, actor), actor) satisfies GalleryResponse);
 	} catch (err) {
 		await storage.remove(uploadKey(file));
 		if (err instanceof ActionError) return refuse(400, err.message);
