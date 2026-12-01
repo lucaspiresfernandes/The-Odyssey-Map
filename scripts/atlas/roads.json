@@ -1,0 +1,250 @@
+{
+	"stops": {
+		"King's Road — Abros Gate": [0.551, 0.818],
+		"King's Road — Woodpath South Fork": [0.53, 0.803],
+		"King's Road — Woodpath North Gate": [0.5175, 0.741],
+		"King's Road — Potani Crossroads": [0.519, 0.703],
+		"King's Road — Velmir's Path Cross": [0.5085, 0.663],
+		"King's Road — Aegium Border": [0.5035, 0.637],
+		"King's Road — Stonepath South Town": [0.494, 0.587],
+		"King's Road — Gatewater North Head": [0.5005, 0.5535],
+		"King's Road — Bayhead Fork": [0.4738, 0.521],
+		"King's Road — Westville": [0.481, 0.497],
+		"King's Road — Westville North Fork": [0.4775, 0.4625],
+		"King's Road — Limehelm South Gate": [0.464, 0.4505],
+		"King's Road — Alexandria Turn": [0.4455, 0.4335],
+		"King's Road — Vonderfell South Gate": [0.4484, 0.4075],
+		"Dragon Road — Vonderfell East Gate": [0.4599, 0.3675],
+		"Dragon Road — Lenora's Watch": [0.476, 0.3615],
+		"Dragon Road — Northern Hold Turn": [0.5015, 0.3575],
+		"Dragon Road — Shimmerdale": [0.512, 0.385],
+		"Dragon Road — Trolde Narrows": [0.5305, 0.3845],
+		"Dragon Road — Oxyard Turn": [0.5365, 0.388],
+		"Dragon Road — Pinebrook Turn": [0.551, 0.381],
+		"Dragon Road — Kahul'ner Turn": [0.5605, 0.4015],
+		"Dragon Road — Vothkar Gate": [0.5605, 0.389],
+		"Pinegate Road — Northern Hold East Gate": [0.527, 0.341],
+		"Pinegate Road — Pinebrook": [0.553, 0.342],
+		"Pinegate Road — The Pinegate": [0.5848, 0.3385],
+		"Pinegate Road — Pinegate Treeline": [0.595, 0.3497],
+		"Greenward Road — Marshend": [0.5085, 0.5465],
+		"Greenward Road — Westmere Junction": [0.536, 0.494],
+		"Greenward Road — Blueclear Crossroads": [0.5605, 0.528],
+		"Greenward Road — Eastern Fork": [0.576, 0.526],
+		"Greenward Road — Perimeter Treeline": [0.5776, 0.5008],
+		"Riverward Road — Alexandria Gate": [0.4295, 0.4355],
+		"Riverward Road — Oxyard Crossroads": [0.516, 0.44],
+		"Riverward Road — Blue Lake Shore": [0.5485, 0.557],
+		"Riverward Road — Lakeview Crossroads": [0.5655, 0.5835],
+		"Riverward Road — Rivermouth Crossroads": [0.5365, 0.6235],
+		"Riverward Road — King's Bay": [0.6165, 0.551],
+		"Riverward Road — Eastbay": [0.6485, 0.5155],
+		"Riverward Road — Eastborn": [0.6145, 0.607],
+		"Southwater Road — East Bank Landing": [0.529, 0.6685],
+		"Southwater Road — Tidemouth Junction": [0.529, 0.6985],
+		"Southwater Road — Eagle Beach": [0.5445, 0.6965],
+		"Muire Circuit — Timberhold": [0.4745, 0.655],
+		"Muire Circuit — Northern Skirts": [0.452, 0.683],
+		"Muire Circuit — Tharuz-Khadir North Gate": [0.437, 0.708],
+		"Muire Circuit — Bronze Summit East": [0.4935, 0.811],
+		"Muire Circuit — Bronze Summit West": [0.4365, 0.784],
+		"Muire Circuit — Southern Skirts": [0.428, 0.762],
+		"Muire Circuit — Tharuz-Khadir South Gate": [0.4275, 0.7405],
+		"Forkroads — Sicillian's Gate Hub": [0.452, 0.537],
+		"Forkroads — Wildcross Crossroads": [0.3935, 0.5405],
+		"Forkroads — Myras Crossroads": [0.348, 0.5545],
+		"Forkroads — Protege": [0.3585, 0.5975],
+		"Forkroads — Rockfall": [0.377, 0.6835],
+		"Forkroads — Wild Forest Midway": [0.4085, 0.5785],
+		"Forkroads — Sword Haven": [0.4195, 0.5965],
+		"Forkroads — Queen's Island Rope Ferry": [0.3463, 0.5445],
+		"Northern Hold": [0.5123, 0.33937]
+	},
+	"roads": [
+		{
+			"name": "King's Road",
+			"stops": [
+				"King's Road — Abros Gate",
+				"King's Road — Woodpath South Fork",
+				"King's Road — Woodpath North Gate",
+				"King's Road — Potani Crossroads",
+				"King's Road — Velmir's Path Cross",
+				"King's Road — Aegium Border",
+				"King's Road — Stonepath South Town",
+				"King's Road — Gatewater North Head",
+				"King's Road — Bayhead Fork",
+				"King's Road — Westville",
+				"King's Road — Westville North Fork",
+				"King's Road — Limehelm South Gate",
+				"King's Road — Alexandria Turn",
+				"King's Road — Vonderfell South Gate"
+			]
+		},
+		{
+			"name": "Dragon Road",
+			"stops": [
+				"Dragon Road — Vonderfell East Gate",
+				"Dragon Road — Lenora's Watch",
+				"Dragon Road — Northern Hold Turn",
+				"Dragon Road — Shimmerdale",
+				"Dragon Road — Trolde Narrows",
+				"Dragon Road — Oxyard Turn",
+				"Dragon Road — Pinebrook Turn",
+				"Dragon Road — Kahul'ner Turn",
+				"Dragon Road — Vothkar Gate"
+			]
+		},
+		{
+			"name": "Pinegate Road",
+			"stops": [
+				"Pinegate Road — Northern Hold East Gate",
+				"Pinegate Road — Pinebrook",
+				"Pinegate Road — The Pinegate",
+				"Pinegate Road — Pinegate Treeline"
+			]
+		},
+		{
+			"name": "Greenward Road",
+			"stops": [
+				"King's Road — Gatewater North Head",
+				"Greenward Road — Marshend",
+				"Greenward Road — Westmere Junction",
+				"Greenward Road — Blueclear Crossroads",
+				"Greenward Road — Eastern Fork",
+				"Greenward Road — Perimeter Treeline"
+			]
+		},
+		{
+			"name": "Riverward Road",
+			"stops": [
+				"Riverward Road — Alexandria Gate",
+				"King's Road — Alexandria Turn",
+				"King's Road — Limehelm South Gate",
+				"King's Road — Westville North Fork",
+				"Riverward Road — Oxyard Crossroads",
+				"Greenward Road — Westmere Junction",
+				"Greenward Road — Blueclear Crossroads",
+				"Riverward Road — Blue Lake Shore",
+				"Riverward Road — Lakeview Crossroads",
+				"Riverward Road — Rivermouth Crossroads"
+			]
+		},
+		{
+			"name": "Riverward Road, King's Bay branch",
+			"stops": [
+				"Greenward Road — Eastern Fork",
+				"Riverward Road — King's Bay",
+				"Riverward Road — Eastbay"
+			]
+		},
+		{
+			"name": "Riverward Road, Eastborn branch",
+			"stops": [
+				"Riverward Road — Lakeview Crossroads",
+				"Riverward Road — Eastborn"
+			]
+		},
+		{
+			"name": "Southwater Road",
+			"stops": [
+				"King's Road — Velmir's Path Cross",
+				"Southwater Road — East Bank Landing",
+				"Riverward Road — Rivermouth Crossroads"
+			]
+		},
+		{
+			"name": "Southwater Road, port branch",
+			"stops": [
+				"Southwater Road — East Bank Landing",
+				"Southwater Road — Tidemouth Junction",
+				"Southwater Road — Eagle Beach"
+			]
+		},
+		{
+			"name": "Tidemouth Bridge",
+			"stops": [
+				"King's Road — Potani Crossroads",
+				"Southwater Road — Tidemouth Junction"
+			]
+		},
+		{
+			"name": "Muire Circuit, northern branch",
+			"stops": [
+				"King's Road — Velmir's Path Cross",
+				"Muire Circuit — Timberhold",
+				"Muire Circuit — Northern Skirts",
+				"Muire Circuit — Tharuz-Khadir North Gate"
+			]
+		},
+		{
+			"name": "Muire Circuit, southern branch",
+			"stops": [
+				"King's Road — Woodpath South Fork",
+				"Muire Circuit — Bronze Summit East",
+				"Muire Circuit — Bronze Summit West",
+				"Muire Circuit — Southern Skirts",
+				"Muire Circuit — Tharuz-Khadir South Gate"
+			]
+		},
+		{
+			"name": "Forkroads, coastal branch",
+			"stops": [
+				"Forkroads — Sicillian's Gate Hub",
+				"Forkroads — Wildcross Crossroads",
+				"Forkroads — Myras Crossroads",
+				"Forkroads — Protege",
+				"Forkroads — Rockfall"
+			]
+		},
+		{
+			"name": "Forkroads, Bayhead Bridge",
+			"stops": [
+				"Forkroads — Sicillian's Gate Hub",
+				"King's Road — Bayhead Fork"
+			]
+		},
+		{
+			"name": "Forkroads, bank road",
+			"stops": [
+				"Forkroads — Sicillian's Gate Hub",
+				"King's Road — Stonepath South Town"
+			]
+		},
+		{
+			"name": "Forkroads, Sword Haven road",
+			"stops": [
+				"Forkroads — Wildcross Crossroads",
+				"Forkroads — Wild Forest Midway",
+				"Forkroads — Sword Haven"
+			]
+		},
+		{
+			"name": "Forkroads, rope ferry",
+			"stops": [
+				"Forkroads — Myras Crossroads",
+				"Forkroads — Queen's Island Rope Ferry"
+			]
+		},
+		{
+			"name": "Northern Hold feeder",
+			"stops": [
+				"Dragon Road — Northern Hold Turn",
+				"Northern Hold"
+			]
+		},
+		{
+			"name": "Oxyard feeder",
+			"stops": [
+				"Riverward Road — Oxyard Crossroads",
+				"Dragon Road — Oxyard Turn"
+			]
+		},
+		{
+			"name": "Pinebrook feeder",
+			"stops": [
+				"Pinegate Road — Pinebrook",
+				"Dragon Road — Pinebrook Turn"
+			]
+		}
+	]
+}

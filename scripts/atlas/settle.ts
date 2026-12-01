@@ -338,6 +338,22 @@ function apart(a: Building, b: Building, gap: number): boolean {
 	return false;
 }
 
+/**
+ * A road the map has markers along: it is laid from each stop to the next,
+ * by the easiest way between the two. Stops are in survey cells. A stop two
+ * roads share is where they meet, and a stretch two roads share is laid once.
+ */
+export interface Route {
+	name: string;
+	stops: { name: string; x: number; y: number }[];
+}
+
+/** How far a marked road's stop may stand from walkable ground, or from a city, and still be taken as on it: in cells. */
+const NEAR = 12;
+
+/** How near a city a marked road's stop has to stand, to be a way into it: in cells from the city's edge. */
+const GATE = 24;
+
 /** A settlement: its heart, whose it is, and the cells it covers. */
 interface Spot {
 	x: number;
@@ -465,7 +481,15 @@ function grow(drawn: Grid, people: Uint8Array, seed: number): { density: Grid; c
 	return { density, core, people: folk, spots };
 }
 
-export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: number, log: (line: string) => void, strokes: Span[] = []): Town {
+export function settle(
+	survey: Survey,
+	terrain: Terrain,
+	heat: Heat,
+	seed: number,
+	log: (line: string) => void,
+	strokes: Span[] = [],
+	routes: Route[] = []
+): Town {
 	const { w, h } = survey;
 	const { density: D, core, people, spots } = grow(heat.density, heat.people, seed);
 	const small = spots.filter((spot) => !spot.city).length;
@@ -563,27 +587,12 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 	log(towns.filter((town) => town.city).length + ' given a square; ' + lofty + ' in the mountains left without a road');
 
 	// ------------------------------------------------------------- roads
-	// A road from each settlement to the ones next to it: two are next to each other when no third lies between them.
+	// Roads where the map's markers say they run, and for the rest a road from each city to the ones next to it.
 	const roads: Town['roads'] = [];
 	const way = new Uint8Array(w * h);
 	{
 		const gw = w >> 1;
 		const gh = h >> 1;
-		const links: [number, number, number][] = [];
-		for (let a = 0; a < ends.length; a++) {
-			for (let b = a + 1; b < ends.length; b++) {
-				const d = Math.hypot(ends[a][0] - ends[b][0], ends[a][1] - ends[b][1]);
-				if (d > 420) continue;
-				let between = false;
-				for (let c = 0; c < ends.length && !between; c++) {
-					if (c === a || c === b) continue;
-					between = Math.hypot(ends[c][0] - ends[a][0], ends[c][1] - ends[a][1]) < d && Math.hypot(ends[c][0] - ends[b][0], ends[c][1] - ends[b][1]) < d;
-				}
-				if (!between) links.push([d, a, b]);
-			}
-		}
-		// The short ones first: a longer road then follows them where it can.
-		links.sort((p, q) => p[0] - q[0]);
 
 		// The way is found over a grid of every second cell: round the hills, over as few rivers as will do.
 		const walk = new Int8Array(gw * gh);
@@ -627,10 +636,12 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 		 * Lays a road along the easiest way from one spot to another, unless that way costs more than `most`.
 		 * With no other spot given, the first is a hold or the end of a bridge, and the road goes from there
 		 * to the nearest road, city or hold: from a bridge's end, by any way but over that bridge.
+		 * `room` is how far beyond the two spots the way may wander. With `roads`, a city or a hold is no place to stop: only a road is.
 		 */
-		const lay = (sx: number, sy: number, most: number, to: [number, number] | null): boolean => {
+		/** How much easier the going is along a road already laid. */
+		let follow = 0.4;
+		const lay = (sx: number, sy: number, most: number, to: [number, number] | null, room = to ? 70 : 100, roads = false): boolean => {
 			const [tx, ty] = to ?? [sx, sy];
-			const room = to ? 70 : 100;
 			const x0 = Math.max(0, Math.floor((Math.min(sx, tx) - room) / 2));
 			const x1 = Math.min(gw - 1, Math.ceil((Math.max(sx, tx) + room) / 2));
 			const y0 = Math.max(0, Math.floor((Math.min(sy, ty) - room) / 2));
@@ -694,7 +705,7 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 				const lx = n % bw;
 				const ly = (n / bw) | 0;
 				const G = (ly + y0) * gw + lx + x0;
-				if (to ? n === goal : n !== start && (trod[G] || hub[G])) {
+				if (to ? n === goal : n !== start && (trod[G] || (hub[G] && !roads))) {
 					goal = n;
 					found = true;
 					break;
@@ -716,7 +727,7 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 						if (stream[cn]) step += stream[cg] ? len * 2 : 14;
 						// Along a bridge the going is level and easy: that is what it was built for.
 						if (deck[N] && deck[N] === deck[G]) step = len * 0.6;
-						else if (trod[N]) step *= 0.4;
+						else if (trod[N]) step *= follow;
 						else if (D.d[cn] > 0.3) step *= 0.8;
 						if (cost[n] + step < cost[m]) {
 							cost[m] = cost[n] + step;
@@ -742,6 +753,118 @@ export function settle(survey: Survey, terrain: Terrain, heat: Heat, seed: numbe
 			}
 			return true;
 		};
+		// The roads the map has markers along come first, and are laid however hard the way is:
+		// somebody did build them. Every other road then follows them where it can.
+		if (routes.length) {
+			// Which city each cell is part of, counted from one.
+			const part = new Uint16Array(w * h);
+			towns.forEach(({ spot, city }, k) => {
+				if (city) for (const i of spot.cells) part[i] = k + 1;
+			});
+			// A marker is put down by eye: one in the shallows, or just outside a town, is meant for the shore and the town.
+			const stand = (x: number, y: number): [number, number] | null => {
+				let best: [number, number] | null = null;
+				let least = NEAR + 1;
+				const reach = Math.ceil(NEAR / 2);
+				for (let dy = -reach; dy <= reach; dy++) {
+					for (let dx = -reach; dx <= reach; dx++) {
+						const gx = Math.floor(x / 2) + dx;
+						const gy = Math.floor(y / 2) + dy;
+						if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) continue;
+						const n = gy * gw + gx;
+						const far = Math.hypot(gx * 2 + 1 - x, gy * 2 + 1 - y);
+						if (far >= least || (deck[n] && !gate.has(n)) || !open(n)) continue;
+						least = far;
+						best = [gx * 2 + 1, gy * 2 + 1];
+					}
+				}
+				return best;
+			};
+			const cityAt = (x: number, y: number): number => {
+				let best = 0;
+				let least = GATE + 1;
+				for (let dy = -GATE; dy <= GATE; dy++) {
+					for (let dx = -GATE; dx <= GATE; dx++) {
+						const far = Math.hypot(dx, dy);
+						const px = Math.floor(x) + dx;
+						const py = Math.floor(y) + dy;
+						if (far >= least || px < 0 || py < 0 || px >= w || py >= h || !part[py * w + px]) continue;
+						least = far;
+						best = part[py * w + px];
+					}
+				}
+				return best;
+			};
+			const stood = new Map<string, [number, number] | null>();
+			const done = new Set<string>();
+			let stretches = 0;
+			let length = 0;
+			for (const route of routes) {
+				for (const stop of route.stops) {
+					if (stood.has(stop.name)) continue;
+					stood.set(stop.name, stand(stop.x, stop.y));
+					if (!stood.get(stop.name)) log(`${route.name}: ${stop.name} stands in the water, and no road comes to it`);
+				}
+				for (let k = 0; k < route.stops.length - 1; k++) {
+					const a = route.stops[k].name;
+					const b = route.stops[k + 1].name;
+					const A = stood.get(a);
+					const B = stood.get(b);
+					if (!A || !B || done.has(a + '\n' + b)) continue;
+					done.add(a + '\n' + b);
+					done.add(b + '\n' + a);
+					// Round a bay or a mountain if it has to: first looked for nearby, then far and wide.
+					follow = 0.85;
+					const found = lay(A[0], A[1], Infinity, B, 120) || lay(A[0], A[1], Infinity, B, 500);
+					follow = 0.4;
+					if (found) {
+						stretches++;
+						length += Math.hypot(A[0] - B[0], A[1] - B[1]);
+					} else log(`${route.name}: no way by land from ${a} to ${b}`);
+				}
+			}
+			// A stop in a city, or at its gate, is where the road comes into it: from there it goes on to the square.
+			// A city with stops on two sides of it has two roads in.
+			let entered = 0;
+			const into = new Set<number>();
+			for (const stop of stood.values()) {
+				if (!stop) continue;
+				const k = cityAt(stop[0], stop[1]);
+				if (!k) continue;
+				const { spot } = towns[k - 1];
+				if (lay(stop[0], stop[1], Infinity, [spot.x, spot.y], 120)) {
+					entered++;
+					into.add(k);
+				}
+			}
+			// A city no stop stands by, with a marked road within reach, is joined to it as a hold would be.
+			let strays = 0;
+			for (const [x, y] of ends) if (!trod[at(x, y)] && lay(x, y, SPUR, null, SPUR / 2, true)) strays++;
+			log(
+				`${routes.length} marked roads: ${stretches} stretches laid from stop to stop, ${Math.round(length)} cells as the crow flies; ` +
+					`${into.size} cities entered by ${entered} ways, ${strays} more joined to the nearest marked road`
+			);
+		}
+
+		// Then a road from each city no marked road came to, to the ones next to it: two are next to each other
+		// when no third lies between them. A city on a marked road has the roads it was given, and no others.
+		const lone = ends.map(([x, y]) => !trod[at(x, y)]);
+		const links: [number, number, number][] = [];
+		for (let a = 0; a < ends.length; a++) {
+			for (let b = a + 1; b < ends.length; b++) {
+				if (!lone[a] || !lone[b]) continue;
+				const d = Math.hypot(ends[a][0] - ends[b][0], ends[a][1] - ends[b][1]);
+				if (d > 420) continue;
+				let between = false;
+				for (let c = 0; c < ends.length && !between; c++) {
+					if (c === a || c === b || !lone[c]) continue;
+					between = Math.hypot(ends[c][0] - ends[a][0], ends[c][1] - ends[a][1]) < d && Math.hypot(ends[c][0] - ends[b][0], ends[c][1] - ends[b][1]) < d;
+				}
+				if (!between) links.push([d, a, b]);
+			}
+		}
+		// The short ones first: a longer road then follows them where it can.
+		links.sort((p, q) => p[0] - q[0]);
 		let laid = 0;
 		for (const [far, a, b] of links) if (lay(ends[a][0], ends[a][1], far * 9, ends[b])) laid++;
 		// A hold is no stop on the way from one city to the next: it has a road of its own,

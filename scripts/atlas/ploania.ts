@@ -6,6 +6,7 @@
 //   bun scripts/atlas/ploania.ts --fresh          rebuild the terrain (and --hd's fine ground), not reuse it
 //   bun scripts/atlas/ploania.ts --settle <file>  build towns where a heatmap says (see settle.ts)
 //   bun scripts/atlas/ploania.ts --bridges <file> with --settle: bridge the sea where a heatmap says (see bridges.ts)
+//   bun scripts/atlas/ploania.ts --roads <file>   with --settle: lay the roads the map has markers along (see roads.json)
 //   bun scripts/atlas/ploania.ts --out <folder>   somewhere other than maps/ploania/
 //
 //   bun scripts/atlas/ploania.ts --hd             only the world, three times the size: one map for everything
@@ -27,7 +28,7 @@ import { readStrokes } from './bridges.ts';
 import { fbm, smoothstep } from './fields.ts';
 import { paint, prepare, type View } from './paint.ts';
 import type { Window, World } from './piece.ts';
-import { drawTown, farmsOf, groundOf, readHeat, settle } from './settle.ts';
+import { drawTown, farmsOf, groundOf, readHeat, settle, type Route } from './settle.ts';
 import { survey as readSurvey } from './survey.ts';
 import { buildTerrain, refine, type Patch, type River, type Terrain } from './terrain.ts';
 
@@ -112,7 +113,25 @@ if (spans && !heat) {
 	console.error('--bridges needs --settle: bridges are built along with the towns');
 	process.exit(1);
 }
-const town = heat ? settle(survey, terrain, await readHeat(heat, W, H), SEED, log, spans ? await readStrokes(spans, W, H) : []) : null;
+const marked = value('roads');
+if (marked && !heat) {
+	console.error('--roads needs --settle: roads are laid along with the towns');
+	process.exit(1);
+}
+/** The roads file: where each stop stands, in fractions of the world as the app's markers are, and which stops each road goes by. */
+async function readRoutes(file: string): Promise<Route[]> {
+	const { stops, roads }: { stops: Record<string, [number, number]>; roads: { name: string; stops: string[] }[] } = await Bun.file(file).json();
+	return roads.map((road) => ({
+		name: road.name,
+		stops: road.stops.map((name) => {
+			if (!stops[name]) throw new Error(`${file}: ${road.name} goes by "${name}", which is not among the stops`);
+			return { name, x: stops[name][0] * W, y: stops[name][1] * H };
+		})
+	}));
+}
+const town = heat
+	? settle(survey, terrain, await readHeat(heat, W, H), SEED, log, spans ? await readStrokes(spans, W, H) : [], marked ? await readRoutes(marked) : [])
+	: null;
 const built = town ? groundOf(town) : undefined;
 const farms = town && !flag('wild') ? farmsOf(town) : undefined;
 
