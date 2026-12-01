@@ -269,7 +269,7 @@ export function removeFromGallery(db: Db, actor: Actor, id: string): string[] {
  * any of them. A player may load the ones the GM has revealed in the
  * gallery, and whatever is in front of them: the image of a map they can
  * open, the picture on a token they can see, and the one on the card of a
- * marker they can see.
+ * marker they can see, unless that marker is locked.
  */
 export function canLoadImage(db: Db, campaignId: string, who: Who, file: string): boolean {
 	const kept = db
@@ -308,6 +308,7 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 			kind: markers.kind,
 			hidden: markers.hidden,
 			seenBy: markers.seenBy,
+			locked: markers.locked,
 			x: markers.x,
 			y: markers.y,
 			fog: maps.fog
@@ -316,7 +317,8 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 		.innerJoin(maps, eq(maps.id, markers.mapId))
 		.where(and(eq(maps.campaignId, campaignId), eq(markers.image, file), isNull(markers.deletedAt)))
 		.all()
-		.filter((marker) => canSeeMarker(who, marker, marker.fog));
+		// A locked one shows them a question mark, and keeps its picture.
+		.filter((marker) => !marker.locked && canSeeMarker(who, marker, marker.fog));
 	// A map someone is kept out of keeps its picture from them, and those of what is on it.
 	const open = new Map<string, boolean>();
 	return [...shown, ...worn, ...carried].some((map) => {

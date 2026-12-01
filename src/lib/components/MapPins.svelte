@@ -81,7 +81,11 @@
 			? canShape
 				? ' (hidden from players)'
 				: ' (a secret)'
-			: ''}{fresh.includes(marker.id) ? ' (new)' : ''}"
+			: ''}{marker.locked && canShape ? ' (locked: a question mark to players)' : ''}{fresh.includes(
+			marker.id
+		)
+			? ' (new)'
+			: ''}"
 		aria-pressed={selected}
 		tabindex={tool === 'pan' ? 0 : -1}
 		onfocus={() => (hoveredMarkerId = marker.id)}
@@ -126,6 +130,28 @@
 			>
 				<MarkerGlyph type={marker.type} size={16} />
 			</span>
+			{#if marker.locked && canShape}
+				<!-- The GM's pin is the marker as it is. The padlock on its
+				     shoulder says the players see a question mark in its place. -->
+				<span
+					class="absolute -top-1 -right-1.5 flex size-4 items-center justify-center rounded-full border border-[#55607a] bg-[#12151c] text-cream"
+					data-locked={marker.id}
+				>
+					<svg
+						viewBox="0 0 24 24"
+						width="10"
+						height="10"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.6"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M5 11h14v10H5Z M8 11V7.5a4 4 0 0 1 8 0V11" />
+					</svg>
+				</span>
+			{/if}
 		</span>
 	</button>
 {/each}

@@ -2,10 +2,12 @@
 	// Which types of marker a world map shows, and whether it shows its
 	// regions. It only changes what this person sees.
 
-	import { MARKER_TYPES, type MarkerType } from '#lib/shared/types.ts';
+	import { type MARKER_TYPES, type LOCKED_TYPE, type MarkerType } from '#lib/shared/types.ts';
 	import MarkerGlyph from './MarkerGlyph.svelte';
 
 	interface Props {
+		/** The types to choose among: the ones a marker can be given, and the question marks of a map that has any. */
+		types: readonly ((typeof MARKER_TYPES)[number] | typeof LOCKED_TYPE)[];
 		/** The types of marker filtered out. */
 		hiddenTypes: MarkerType[];
 		/** How many markers of each type this map holds, shown or not. */
@@ -19,6 +21,7 @@
 	}
 
 	let {
+		types,
 		hiddenTypes,
 		typeCounts,
 		regionsHidden,
@@ -41,7 +44,7 @@
 	aria-label="What the map shows"
 >
 	<div class="flex flex-wrap justify-center gap-1.5">
-		{#each MARKER_TYPES as option (option.id)}
+		{#each types as option (option.id)}
 			{@const shown = !hiddenTypes.includes(option.id)}
 			<!-- Each type is a pill in its own colour, which arrives as --c. -->
 			<button
@@ -95,7 +98,7 @@
 		<span class="flex gap-1.5">
 			<button
 				class="btn btn-sm btn-ghost"
-				disabled={hiddenTypes.length === 0 && !regionsHidden}
+				disabled={!types.some((each) => hiddenTypes.includes(each.id)) && !regionsHidden}
 				onclick={() => {
 					hideTypes([]);
 					hideRegions(false);
@@ -103,9 +106,9 @@
 			>
 			<button
 				class="btn btn-sm btn-ghost"
-				disabled={hiddenTypes.length === MARKER_TYPES.length && regionsHidden}
+				disabled={types.every((each) => hiddenTypes.includes(each.id)) && regionsHidden}
 				onclick={() => {
-					hideTypes(MARKER_TYPES.map((each) => each.id));
+					hideTypes(types.map((each) => each.id));
 					hideRegions(true);
 				}}>Hide all</button
 			>

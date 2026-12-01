@@ -282,6 +282,7 @@ export function asMarkerChanges(db: Db, actor: Actor, value: unknown): Partial<M
 	if (raw.y !== undefined) out.y = asCoord(raw.y);
 	if (raw.hidden !== undefined) out.hidden = asBool(raw.hidden);
 	if (raw.seenBy !== undefined) out.seenBy = asSeenBy(db, actor, raw.seenBy);
+	if (raw.locked !== undefined) out.locked = asBool(raw.locked);
 	if (raw.image !== undefined) out.image = raw.image === null ? null : asImageFile(raw.image);
 	return out;
 }

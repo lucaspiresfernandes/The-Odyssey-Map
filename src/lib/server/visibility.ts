@@ -24,6 +24,7 @@ import {
 	canSeeToken,
 	drawingForEyes,
 	forEyes,
+	markerForEyes,
 	roleOf,
 	tokenForEyes,
 	type Who
@@ -50,6 +51,13 @@ function sameToSee(a: Token, b: Token): boolean {
 	return shown(a) === shown(b);
 }
 
+/** Two copies of a marker that differ in nothing but when they were last changed. */
+function sameMarkerToSee(a: Marker, b: Marker): boolean {
+	const shown = (marker: Marker) =>
+		JSON.stringify(Object.entries({ ...marker, image: marker.image ?? null, updatedAt: 0 }).sort());
+	return shown(a) === shown(b);
+}
+
 /**
  * Turns an event into the change this person's browser should apply, or
  * null when they must not learn that anything happened.
@@ -72,7 +80,19 @@ export function projectEvent(
 		const before = event.before as Marker | null;
 		const after = event.after as Marker | null;
 		if (after && canSeeMarker(who, after, fog)) {
-			return { t: 'marker.upsert', marker: forEyes(who, after) };
+			const marker = markerForEyes(who, after);
+			// What the GM writes on a locked marker is no news to a player: the
+			// question mark they would be sent is the one they have.
+			if (
+				roleOf(who) !== 'gm' &&
+				event.action === 'update' &&
+				before &&
+				canSeeMarker(who, before, fog) &&
+				sameMarkerToSee(markerForEyes(who, before), marker)
+			) {
+				return null;
+			}
+			return { t: 'marker.upsert', marker };
 		}
 		if (before && canSeeMarker(who, before, fog)) {
 			return { t: 'marker.remove', id: event.entityId, mapId: event.mapId };

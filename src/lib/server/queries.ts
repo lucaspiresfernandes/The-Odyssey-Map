@@ -14,6 +14,7 @@ import {
 	canSeeToken,
 	drawingForEyes,
 	forEyes,
+	markerForEyes,
 	tokenForEyes,
 	roleOf,
 	type Who
@@ -79,7 +80,7 @@ export function markersOn(db: Db, map: Pick<MapInfo, 'id' | 'fog'>, who: Who): M
 		.orderBy(markers.createdAt)
 		.all()
 		.filter((marker) => canSeeMarker(who, marker, map.fog))
-		.map((marker) => forEyes(who, marker));
+		.map((marker) => markerForEyes(who, marker));
 }
 
 /** The regions drawn on a map that someone may see, likewise. */
@@ -201,7 +202,8 @@ export function diagonalOf(db: Db, map: Pick<MapInfo, 'diagonal' | 'parentId'>):
  * markers and notes on them, and on its battle maps the tokens and what is
  * written there. A player is told of none that are hidden from them, nor of
  * anything behind a region they can't step through: hidden, closed, or
- * still under the fog.
+ * still under the fog. Of a locked marker they are told what its card tells
+ * them: that it is there.
  */
 export function findable(db: Db, campaignId: string, who: Who): FindEntry[] {
 	const gm = roleOf(who) === 'gm';
@@ -278,9 +280,11 @@ export function findable(db: Db, campaignId: string, who: Who): FindEntry[] {
 		.where(and(eq(maps.campaignId, campaignId), isNull(markers.deletedAt)))
 		.orderBy(markers.createdAt)
 		.all();
-	for (const { marker } of pins) {
-		const way = ways.get(marker.mapId);
-		if (!way || way.concealed || !canSeeMarker(who, marker, fogOf(marker.mapId))) continue;
+	for (const { marker: pin } of pins) {
+		const way = ways.get(pin.mapId);
+		if (!way || way.concealed || !canSeeMarker(who, pin, fogOf(pin.mapId))) continue;
+		// A locked one is found by what the players are shown of it, and no more.
+		const marker = markerForEyes(who, pin);
 		entries.push({
 			kind: 'marker',
 			id: marker.id,

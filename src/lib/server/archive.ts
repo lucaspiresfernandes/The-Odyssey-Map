@@ -519,6 +519,7 @@ function build(
 						x: coord(marker.x),
 						y: coord(marker.y),
 						hidden: kind === 'world' && flag(marker.hidden),
+						locked: kind === 'world' && flag(marker.locked),
 						// The picture on its card, off either shelf of the gallery.
 						image:
 							kind === 'world' && typeof marker.image === 'string'

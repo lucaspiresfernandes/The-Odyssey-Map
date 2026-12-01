@@ -19,6 +19,8 @@
 		onmove: (marker: Marker) => void;
 		ondelete: (marker: Marker) => void;
 		onhide: (marker: Marker, hidden: boolean) => void;
+		/** The GM locks a world marker, a question mark to the players, or unlocks it. */
+		onlock: (marker: Marker, locked: boolean) => void;
 		/** The players of the campaign, for the GM to read who a hidden marker is a secret with. */
 		players?: Player[];
 		/** The GM is to say who sees the marker. */
@@ -36,6 +38,7 @@
 		onmove,
 		ondelete,
 		onhide,
+		onlock,
 		players = [],
 		onvisibility
 	}: Props = $props();
@@ -82,6 +85,7 @@
 		// The quick way, with no button of its own: hidden from everyone, or back.
 		if (pressed === KEY.hide && world) return () => onhide(marker, !marker.hidden);
 		if (pressed === KEY.share && world && onvisibility) return () => onvisibility(marker);
+		if (pressed === KEY.lock && world) return () => onlock(marker, !marker.locked);
 		if ((pressed === KEY.remove || pressed === 'Backspace') && removable) {
 			return () => ondelete(marker);
 		}
@@ -150,6 +154,10 @@
 			{/if}
 		</p>
 	{/if}
+	{#if marker.locked && gm}
+		<!-- A player's card says so itself: it is the question mark. -->
+		<p class="text-xs text-[#e8b85a]">Locked: players see a question mark</p>
+	{/if}
 	{#if marker.kind === 'player'}
 		<p class="text-xs text-muted">
 			Added by {marker.authorId === userId ? 'you' : marker.authorName}
@@ -183,6 +191,19 @@
 						shortcut={KEY.share}
 						active={marker.hidden}
 						onclick={() => onvisibility(marker)}
+					/>
+				{/if}
+				{#if marker.kind === 'world'}
+					<ToolButton
+						small
+						icon={marker.locked ? 'lock' : 'unlock'}
+						label={marker.locked ? 'Unlock' : 'Lock'}
+						hint={marker.locked
+							? 'Players see a question mark'
+							: 'Players read it as it is'}
+						shortcut={KEY.lock}
+						active={marker.locked}
+						onclick={() => onlock(marker, !marker.locked)}
 					/>
 				{/if}
 				{#if removable}

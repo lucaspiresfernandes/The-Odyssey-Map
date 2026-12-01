@@ -104,6 +104,7 @@
 		onmove: (marker: Marker) => void;
 		ondelete: (marker: Marker) => void;
 		onhide: (marker: Marker, hidden: boolean) => void;
+		onlock: (marker: Marker, locked: boolean) => void;
 		onmarkervisibility: (markers: Marker[]) => void;
 		onedittoken: (token: Token) => void;
 		onpiecevisibility: (things: (Token | Drawing)[]) => void;
@@ -157,6 +158,7 @@
 		onmove,
 		ondelete,
 		onhide,
+		onlock,
 		onmarkervisibility,
 		onedittoken,
 		onpiecevisibility,
@@ -288,6 +290,11 @@
 		markerBar?.hide();
 	}
 
+	/** Locks those markers, a question mark each to the players, or unlocks them. */
+	export function lockMarkers() {
+		markerBar?.lock();
+	}
+
 	/** A key for the buttons under the selection of a battle map. True if it was one of theirs. */
 	export function barKey(key: string, held: boolean): boolean {
 		return !!bar?.key(key, held);
@@ -325,6 +332,7 @@
 				{onmove}
 				{ondelete}
 				{onhide}
+				{onlock}
 				{players}
 				onvisibility={canShape ? (marker) => onmarkervisibility([marker]) : undefined}
 			/>

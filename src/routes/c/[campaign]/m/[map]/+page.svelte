@@ -58,6 +58,7 @@
 		textSizeStep,
 		FOG_BRUSH,
 		LIMITS,
+		LOCKED_TYPE,
 		MARKER_TYPES,
 		TOKEN_COLORS,
 		type Command,
@@ -156,6 +157,18 @@
 	// ------------------------------------------------------------ discoveries
 
 	/**
+	 * What a marker is known by, as something to be found. A locked one is a
+	 * find of its own: the question mark is news when it appears, and what
+	 * it turns out to be is news again when the GM unlocks it.
+	 */
+	const findOf = (marker: Marker) => (marker.locked ? `${marker.id}?` : marker.id);
+	/** Something on the map has been looked at, by its id. */
+	function looked(id: string) {
+		const marker = world.markers.find((each) => each.id === id);
+		discoveries?.seen(marker ? findOf(marker) : id);
+	}
+
+	/**
 	 * What on this map could be new to a player: the world markers the GM has
 	 * let them see, and the regions. Their own table's notes are no news to
 	 * the table, and nothing is news to the GM.
@@ -164,12 +177,14 @@
 		isGm
 			? []
 			: [
-					...world.markers.filter((marker) => marker.kind === 'world').map((marker) => marker.id),
+					...world.markers.filter((marker) => marker.kind === 'world').map(findOf),
 					...world.regions.map((region) => region.id)
 				]
 	);
 	/** Which of those this person has yet to look at: they glint on the map until they have. */
 	let discoveries = $state.raw<Discoveries | null>(null);
+	/** The same, by the id of the marker or the region. */
+	const fresh = $derived((discoveries?.fresh ?? []).map((find) => (find.endsWith('?') ? find.slice(0, -1) : find)));
 	// What was seen of a map is this browser's to remember, so it is read
 	// once the page is in it, and again for every map stepped into.
 	$effect(() => {
@@ -475,22 +490,29 @@
 	 * still in the list by the map's name.
 	 */
 	const shownRegions = $derived(regionsHidden ? [] : world.regions);
-	/** What the filter is keeping off the map, in a few words, or nothing when it is all there. */
-	const filterHint = $derived(
-		[
-			hiddenTypes.length ? `${hiddenTypes.length} of ${MARKER_TYPES.length} types hidden` : '',
-			regionsHidden ? 'regions hidden' : ''
-		]
-			.filter(Boolean)
-			.join(', ')
-			.replace(/^r/, 'R') || undefined
-	);
 	/** How many markers of each type this map holds, shown or not. */
 	const typeCounts = $derived.by(() => {
 		const counts: Partial<Record<MarkerType, number>> = {};
 		for (const marker of world.markers) counts[marker.type] = (counts[marker.type] ?? 0) + 1;
 		return counts;
 	});
+	/**
+	 * The types the filter offers: the ones a marker can be given, and for a
+	 * player on a map with locked markers, the question marks.
+	 */
+	const filterTypes = $derived(typeCounts.locked ? [...MARKER_TYPES, LOCKED_TYPE] : MARKER_TYPES);
+	/** How many of those are filtered out. */
+	const typesHidden = $derived(filterTypes.filter((type) => hiddenTypes.includes(type.id)).length);
+	/** What the filter is keeping off the map, in a few words, or nothing when it is all there. */
+	const filterHint = $derived(
+		[
+			typesHidden ? `${typesHidden} of ${filterTypes.length} types hidden` : '',
+			regionsHidden ? 'regions hidden' : ''
+		]
+			.filter(Boolean)
+			.join(', ')
+			.replace(/^r/, 'R') || undefined
+	);
 
 	// How the palettes were left is this browser's to remember: read once the
 	// page is in it, and written whenever one is folded or unfolded.
@@ -624,7 +646,7 @@
 	}
 
 	async function saveMarker(
-		values: Pick<MarkerInput, 'type' | 'title' | 'description' | 'hidden' | 'image'>
+		values: Pick<MarkerInput, 'type' | 'title' | 'description' | 'hidden' | 'locked' | 'image'>
 	) {
 		if (!form) return false;
 		const kind = form.mode === 'create' ? form.kind : form.marker.kind;
@@ -1519,10 +1541,11 @@
 				onmove={(marker) => startPlacing({ move: marker })}
 				ondelete={deleteMarker}
 				onhide={(marker, hidden) => run({ t: 'marker.update', id: marker.id, changes: { hidden } })}
+				onlock={(marker, locked) => run({ t: 'marker.update', id: marker.id, changes: { locked } })}
 				onmarkervisibility={(markers) =>
 					(visibilityOf = { kind: 'marker', ids: markers.map((marker) => marker.id) })}
-				fresh={discoveries?.fresh ?? []}
-				onseen={(id) => discoveries?.seen(id)}
+				{fresh}
+				onseen={looked}
 				onalign={(box) => (belt.alignBox = box)}
 				onedittoken={(token) => (tokenForm = token)}
 				onpiecevisibility={(things) =>
@@ -1680,6 +1703,7 @@
 				{:else}
 				{#if filterOpen && !placing && !drawing}
 					<MarkerFilter
+						types={filterTypes}
 						{hiddenTypes}
 						{typeCounts}
 						{regionsHidden}
@@ -1696,7 +1720,7 @@
 					onnote={() => startPlacing({ create: 'player' })}
 					onmarker={() => startPlacing({ create: 'world' })}
 					{filterHint}
-					filtered={hiddenTypes.length > 0 || regionsHidden}
+					filtered={typesHidden > 0 || regionsHidden}
 					bind:filterOpen
 					{startRegion}
 				/>

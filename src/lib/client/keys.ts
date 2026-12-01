@@ -303,7 +303,7 @@ export const SHEET: SheetSection[] = [
 			{ keys: [KEY.rename, KEY.renameToo], does: 'Edit the marker, or rename the region' },
 			{ keys: [KEY.move], does: 'Move the marker' },
 			{ keys: [KEY.enter], does: 'Enter the region', gm: true },
-			{ keys: [KEY.lock], does: 'Close the region to players, or open it', gm: true },
+			{ keys: [KEY.lock], does: 'Lock the marker, or close the region to players', gm: true },
 			{ keys: [KEY.hide], does: 'Hide from players, or reveal', gm: true },
 			{ keys: [KEY.share], does: 'Visibility: who sees it', gm: true }
 		]

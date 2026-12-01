@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The buttons for the markers selected together on a world map, floating
-	// under them: who sees them, which is the GM's, and taking them off the
-	// map. Each has a key, which the map hands on to `hide` and `remove`.
+	// under them: who sees them and whether they are locked, which are the
+	// GM's, and taking them off the map. Each has a key, which the map hands
+	// on to `hide`, `lock` and `remove`.
 
 	import { KEY } from '#lib/client/keys.ts';
 	import { canRemoveMarker } from '#lib/shared/rules.ts';
@@ -51,6 +52,17 @@
 		);
 	}
 
+	/** Locks the selected world markers, a question mark each to the players, or with all of them locked, unlocks them. */
+	export function lock() {
+		const pins = selectedMarkers.filter((m) => m.kind === 'world');
+		const locked = !pins.every((m) => m.locked);
+		send(
+			pins
+				.filter((m) => m.locked !== locked)
+				.map((m) => ({ t: 'marker.update', id: m.id, changes: { locked } }))
+		);
+	}
+
 	/** Takes the selected markers off the map: all of them the GM's to take, a player's own notes theirs. */
 	export function remove() {
 		const gone = selectedMarkers.filter((m) => canRemoveMarker(role, userId, m));
@@ -66,6 +78,7 @@
 {#if selectedMarkers.length > 0}
 	{@const pins = selectedPins}
 	{@const hidden = pins.filter((m) => m.hidden).length}
+	{@const locked = pins.filter((m) => m.locked).length}
 	{@const mine = selectedMarkers.filter((m) => canRemoveMarker(role, userId, m))}
 	{@const tip = markerBarPosition?.under === false ? 'top' : 'bottom'}
 	<div
@@ -99,6 +112,22 @@
 					shortcut={KEY.share}
 					active={hidden > 0}
 					onclick={() => onmarkervisibility(pins)}
+				/>
+				<ToolButton
+					small
+					{tip}
+					icon={locked === pins.length ? 'lock' : 'unlock'}
+					label={locked === pins.length ? 'Unlock' : 'Lock'}
+					hint={pins.length < selectedMarkers.length
+						? 'Of the world markers among them'
+						: !locked
+							? 'Players read them as they are'
+							: locked < pins.length
+								? 'Some of them are a question mark to players'
+								: 'Players see a question mark for each'}
+					shortcut={KEY.lock}
+					active={locked > 0}
+					onclick={lock}
 				/>
 			{/if}
 			<ToolButton

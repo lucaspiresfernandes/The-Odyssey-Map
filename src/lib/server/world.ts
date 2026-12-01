@@ -128,6 +128,7 @@ export const markerColumns = {
 	y: markers.y,
 	hidden: markers.hidden,
 	seenBy: markers.seenBy,
+	locked: markers.locked,
 	image: markers.image,
 	authorId: markers.authorId,
 	authorName: markers.authorName,
@@ -542,6 +543,8 @@ function createMarker(db: Db, actor: Actor, raw: Record<string, unknown>): Store
 			hidden,
 			// A secret is something hidden: what everyone sees is shared with nobody in particular.
 			seenBy: hidden ? (input.seenBy ?? []) : [],
+			// Locking is the GM's as well: a table note is read by all who see it.
+			locked: kind === 'world' && input.locked === true,
 			image,
 			authorId: actor.userId,
 			authorName: actor.name,
@@ -560,6 +563,9 @@ function updateMarker(db: Db, actor: Actor, id: string, rawChanges: unknown): St
 	const changes = asMarkerChanges(db, actor, rawChanges);
 	if ((changes.hidden !== undefined || changes.seenBy !== undefined) && before.kind !== 'world') {
 		fail('invalid', 'Only world markers can be hidden.');
+	}
+	if (changes.locked !== undefined && before.kind !== 'world') {
+		fail('invalid', 'Only world markers can be locked.');
 	}
 	if (changes.image && before.kind !== 'world') {
 		fail('invalid', 'Only world markers carry a picture.');
@@ -586,6 +592,7 @@ function updateMarker(db: Db, actor: Actor, id: string, rawChanges: unknown): St
 			y: after.y,
 			hidden: after.hidden,
 			seenBy: after.seenBy,
+			locked: after.locked ?? false,
 			image: after.image ?? null,
 			updatedAt: after.updatedAt
 		})
@@ -1648,11 +1655,23 @@ function updateMap(
 
 // ------------------------------------------------------------------ revert
 
-const MARKER_FIELDS = ['type', 'title', 'description', 'x', 'y', 'hidden', 'seenBy', 'image'] as const;
+const MARKER_FIELDS = [
+	'type',
+	'title',
+	'description',
+	'x',
+	'y',
+	'hidden',
+	'seenBy',
+	'locked',
+	'image'
+] as const;
 
 /** Whether a field of a marker is not what it was. The players it is a secret with are a list. */
 function markerDiffers(before: Marker, after: Marker, field: (typeof MARKER_FIELDS)[number]): boolean {
 	if (field === 'seenBy') return !sameList(before.seenBy, after.seenBy);
+	// One from before markers could be locked is not.
+	if (field === 'locked') return (before.locked ?? false) !== (after.locked ?? false);
 	// One from before markers carried pictures has none.
 	if (field === 'image') return (before.image ?? null) !== (after.image ?? null);
 	return before[field] !== after[field];

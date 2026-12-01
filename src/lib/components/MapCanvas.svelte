@@ -205,6 +205,7 @@
 		onmove: (marker: Marker) => void;
 		ondelete: (marker: Marker) => void;
 		onhide: (marker: Marker, hidden: boolean) => void;
+		onlock: (marker: Marker, locked: boolean) => void;
 		/** The GM is to say who sees these world markers. */
 		onmarkervisibility?: (markers: Marker[]) => void;
 		/**
@@ -268,6 +269,7 @@
 		onmove,
 		ondelete,
 		onhide,
+		onlock,
 		onmarkervisibility = () => {},
 		fresh = [],
 		onseen,
@@ -1339,6 +1341,10 @@
 				if (!held) overlays?.hideMarkers();
 				return true;
 			}
+			if (key === KEY.lock && canShape && selectedPins.length) {
+				if (!held) overlays?.lockMarkers();
+				return true;
+			}
 			if (key === KEY.share && canShape && selectedPins.length) {
 				if (!held) onmarkervisibility(selectedPins);
 				return true;
@@ -1660,6 +1666,7 @@
 		{onmove}
 		{ondelete}
 		{onhide}
+		{onlock}
 		{onmarkervisibility}
 		{onedittoken}
 		{onpiecevisibility}

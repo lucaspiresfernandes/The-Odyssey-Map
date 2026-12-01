@@ -13,7 +13,7 @@
 	import MarkerGlyph from './MarkerGlyph.svelte';
 	import Modal from './Modal.svelte';
 
-	type Values = Pick<MarkerInput, 'type' | 'title' | 'description' | 'hidden' | 'image'>;
+	type Values = Pick<MarkerInput, 'type' | 'title' | 'description' | 'hidden' | 'locked' | 'image'>;
 
 	interface Props {
 		mode: 'create' | 'edit';
@@ -35,6 +35,7 @@
 	let title = $state(untrack(() => initial.title ?? ''));
 	let description = $state(untrack(() => initial.description ?? ''));
 	let hidden = $state(untrack(() => initial.hidden ?? false));
+	let locked = $state(untrack(() => initial.locked ?? false));
 	/** The picture its card shows, by file name. A world marker's only. */
 	let image = $state(untrack(() => initial.image ?? null));
 	/** The gallery is open, to choose that picture from. */
@@ -49,7 +50,7 @@
 		event.preventDefault();
 		if (saving) return;
 		saving = true;
-		const done = await onsubmit({ type, title, description, hidden, image });
+		const done = await onsubmit({ type, title, description, hidden, locked, image });
 		saving = false;
 		if (done) onclose();
 	}
@@ -135,6 +136,16 @@
 				<span>
 					Hidden from players
 					<small class="block text-muted">Only you see it until you reveal it.</small>
+				</span>
+			</label>
+
+			<label class="flex cursor-pointer items-start gap-2.5">
+				<input class="mt-0.75 accent-accent" type="checkbox" bind:checked={locked} />
+				<span>
+					Locked
+					<small class="block text-muted">
+						Players see a question mark there, and none of this, until you unlock it.
+					</small>
 				</span>
 			</label>
 		{:else}

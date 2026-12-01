@@ -1,0 +1,1 @@
+ALTER TABLE `markers` ADD `locked` integer DEFAULT false NOT NULL;

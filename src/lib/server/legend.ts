@@ -330,7 +330,8 @@ export async function legendOf(
 			`cell ${cellOf(layout, at)}`,
 			where(at),
 			...regionsAround(at).map((name) => `inside ${name}`),
-			...secret(marker)
+			...secret(marker),
+			...(marker.locked ? ['locked: the players see a question mark here, and none of this'] : [])
 		];
 		return `- **${marker.label}. ${marker.title}**: ${facts.join('; ')}.\n${quoted(marker.description)}`.trimEnd();
 	};

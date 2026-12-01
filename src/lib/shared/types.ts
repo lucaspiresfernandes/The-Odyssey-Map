@@ -39,11 +39,24 @@ export const MARKER_TYPES = [
   { id: "note", label: "Note", color: "#c9b891" },
 ] as const;
 
-export type MarkerType = (typeof MARKER_TYPES)[number]["id"];
+/**
+ * What a locked world marker is to the players: a question mark. It is no
+ * type to choose. A player is sent it in place of the type the marker has,
+ * and the GM never is.
+ */
+export const LOCKED_TYPE = { id: "locked", label: "Locked", color: "#8d96aa" } as const;
 
+/** What the card of a locked world marker says to the players, in place of its own words. */
+export const LOCKED_TITLE = "Unknown";
+export const LOCKED_DESCRIPTION = "Who knows what you might find...?";
+
+export type MarkerType = (typeof MARKER_TYPES)[number]["id"] | typeof LOCKED_TYPE.id;
+
+/** The types a world marker can be given. */
 export const MARKER_TYPE_IDS: readonly string[] = MARKER_TYPES.map((t) => t.id);
 
 export function markerType(id: string) {
+  if (id === LOCKED_TYPE.id) return LOCKED_TYPE;
   return (
     MARKER_TYPES.find((t) => t.id === id) ??
     MARKER_TYPES[MARKER_TYPES.length - 1]
@@ -72,6 +85,14 @@ export interface Marker {
    * between them and the GM. A player is only ever sent it empty.
    */
   seenBy: string[];
+  /**
+   * Only ever true for world markers. A locked one is on the map for the
+   * players as a question mark: they are sent where it is and nothing of
+   * what it is. Its type is `locked` to them, its title and description
+   * are `LOCKED_TITLE` and `LOCKED_DESCRIPTION`, and it has no picture.
+   * The GM is sent it whole.
+   */
+  locked: boolean;
   /**
    * File name of a picture out of the gallery that its card shows: the face
    * of whoever stands there, the thing to be found. Null for none. Only a
@@ -831,6 +852,8 @@ export interface MarkerInput {
   hidden: boolean;
   /** The GM's to set: the players a hidden marker is a secret with. */
   seenBy: string[];
+  /** The GM's to set: a question mark to the players, until it is unlocked. A world marker's only. */
+  locked: boolean;
   /** The file name of a picture in the gallery, or null for none. A world marker's only. */
   image: string | null;
 }
