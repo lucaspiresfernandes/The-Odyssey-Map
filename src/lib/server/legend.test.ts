@@ -125,7 +125,10 @@ test('a big map has a close-up of each part that holds something small', async (
 		const picture = await sharp(file.bytes).metadata();
 		expect(Math.max(picture.width, picture.height)).toBe(SIDE);
 	}
-});
+	// Cutting a map this size into tiles is the heaviest thing any test does:
+	// two seconds on four fast cores, and past the five a test is given on a
+	// slower machine with as few.
+}, 30_000);
 
 test('a map with no picture of its own is drawn on the part it borrows, and a battle map tells feet', async () => {
 	const world = getMapSnapshot(db, campaign.id, campaign.rootMapId, 'gm')!;
