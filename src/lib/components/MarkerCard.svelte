@@ -117,9 +117,12 @@
 			style:--c={type.color}
 		>
 			<MarkerGlyph type={marker.type} size={13} />
-			{type.label}
+			<!-- A table note is its own type: there is no other to name. -->
+			{marker.kind === 'world' ? type.label : 'Table note'}
 		</span>
-		<span class="text-muted">{marker.kind === 'world' ? 'World' : 'Table note'}</span>
+		{#if marker.kind === 'world'}
+			<span class="text-muted">World</span>
+		{/if}
 		{#if pinned}
 			<button
 				class="-my-1.5 -mr-2 ml-auto size-7 cursor-pointer touch:-my-2.5 touch:size-9 rounded-md text-xl leading-none text-muted hover:bg-panel-2 hover:text-cream"

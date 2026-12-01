@@ -627,22 +627,15 @@
 		values: Pick<MarkerInput, 'type' | 'title' | 'description' | 'hidden' | 'image'>
 	) {
 		if (!form) return false;
-		let command: Command;
-		if (form.mode === 'create') {
-			command = {
-				t: 'marker.create',
-				mapId: world.map.id,
-				kind: form.kind,
-				x: form.x,
-				y: form.y,
-				...values
-			};
-		} else {
-			// Table notes have no hidden state to send, and no picture.
-			const { hidden, image, ...shared } = values;
-			const changes = form.marker.kind === 'world' ? values : shared;
-			command = { t: 'marker.update', id: form.marker.id, changes };
-		}
+		const kind = form.mode === 'create' ? form.kind : form.marker.kind;
+		// A table note is its words: it has no type to send, no hidden state
+		// and no picture.
+		const fields =
+			kind === 'world' ? values : { title: values.title, description: values.description };
+		const command: Command =
+			form.mode === 'create'
+				? { t: 'marker.create', mapId: world.map.id, kind, x: form.x, y: form.y, ...fields }
+				: { t: 'marker.update', id: form.marker.id, changes: fields };
 		const saved = await run(command);
 		// A marker just made or changed shouldn't vanish from under its maker:
 		// its type is shown again if it was filtered out.
@@ -1342,7 +1335,8 @@
 		}
 		switch (key) {
 			case KEY.note:
-				return () => startPlacing({ create: 'player' });
+				// Notes are the players' to add: the GM has world markers.
+				return isGm ? null : () => startPlacing({ create: 'player' });
 			case KEY.filter:
 				return placing || drawing ? null : () => (filterOpen = !filterOpen);
 		}
@@ -1497,7 +1491,9 @@
 				}}
 				onplace={placed}
 				onnote={(x, y) => {
-					if (!display) form = { mode: 'create', kind: 'player', x, y };
+					// A player's is a note. The GM's is a world marker, which is
+					// all a note is and more.
+					if (!display) form = { mode: 'create', kind: isGm ? 'world' : 'player', x, y };
 				}}
 				ondrawn={(points) => {
 					belt.drawing = false;

@@ -1,7 +1,7 @@
 <script lang="ts">
-	// The bar under a world map: a note, the filter, and for the GM, a world
-	// marker and a region. While a marker is being put down or a region drawn,
-	// all there is to do here is to give it up.
+	// The bar under a world map: the filter, with a note for a player, and for
+	// the GM a world marker and a region. While a marker is being put down or a
+	// region drawn, all there is to do here is to give it up.
 
 	import { KEY } from '#lib/client/keys.ts';
 	import ToolButton from './ToolButton.svelte';
@@ -49,15 +49,12 @@
 		<button class="btn" onclick={putAway}>Cancel</button>
 	{:else}
 		<!-- The tools for the map: icons, each with a tooltip that names
-		     it. A player has one tool, so theirs keeps its words. What is
-		     done with a region floats over the one selected, not here. -->
-		<ToolButton
-			icon="note"
-			label={isGm ? 'Add a note' : 'Add note'}
-			shortcut={KEY.note}
-			named={!isGm}
-			onclick={onnote}
-		/>
+		     it. A player's note keeps its words. What is done with a
+		     region floats over the one selected, not here. -->
+		{#if !isGm}
+			<!-- Notes are the players' to add. The GM has world markers. -->
+			<ToolButton icon="note" label="Add note" shortcut={KEY.note} named onclick={onnote} />
+		{/if}
 		<!-- Lit while some type is filtered out, so markers that don't
 		     show are never a mystery. -->
 		<ToolButton

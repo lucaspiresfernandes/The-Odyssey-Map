@@ -2,7 +2,7 @@
 	// The sheet of keyboard shortcuts: every key the map answers to, by what
 	// it is for. It is laid out from the same table the keys are listened for
 	// by, in src/lib/client/keys.ts, so it can't fall behind them. A player
-	// is shown the keys a player has.
+	// is shown the keys a player has, and the GM the GM's.
 
 	import { SHEET, keyLabel, type SheetSection } from '#lib/client/keys.ts';
 	import type { MapKind } from '#lib/shared/types.ts';
@@ -19,7 +19,10 @@
 
 	const sections = $derived(
 		SHEET.filter((section) => gm || !section.gm)
-			.map((section) => ({ ...section, rows: section.rows.filter((row) => gm || !row.gm) }))
+			.map((section) => ({
+				...section,
+				rows: section.rows.filter((row) => (gm ? !row.player : !row.gm))
+			}))
 			.filter((section) => section.rows.length)
 			// What goes for any map, then for this kind of map, then what is the
 			// GM's on either, then the other kind of map.

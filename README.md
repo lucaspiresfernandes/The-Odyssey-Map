@@ -646,7 +646,7 @@ always a world map.
 | The funnel in the bar under a world map | Choose which types of marker you see. It changes your view only |
 | Double-click a region | Step into its map |
 | Click a region, as the GM | Select it: the buttons that float over it enter, close or open, hide or reveal, share, rename and delete it |
-| Double-click a bare spot | Start a note there, on a world map |
+| Double-click a bare spot | Start a note there, on a world map. The GM's is a world marker |
 | Drag with a fog tool in hand, as the GM | Paint the fog away with the brush, round or square, or back again, on either kind of map |
 | `Shift` and the wheel, with the fog's brush in hand | Make the brush smaller or bigger |
 | Drag a token | Move it, if it isn't locked. It snaps to the grid, unless `Alt` is held |
@@ -721,7 +721,7 @@ On a world map:
 | | |
 |---|---|
 | `W` `E` `T` | Select several markers, measure, point. `Q` or `Esc` puts the tool away |
-| `N` | Add a note |
+| `N` | Add a note, as a player |
 | `V` | Filter markers and regions |
 | `M`, `R` | Add a world marker, draw a region, as the GM |
 | `L`, `F2` | Edit the pinned marker, or rename the selected region |
@@ -754,7 +754,7 @@ and the tools are in the corner.
 | | GM | Player |
 |---|---|---|
 | World markers, on world maps | create, edit, give a picture, hide, reveal, show to some players, delete | read, picture and all (never the hidden ones they are not let in on, nor the ones under the fog) |
-| Table notes, on world maps | create, edit, delete, anyone's | create, edit anyone's, delete their own |
+| Table notes, on world maps | edit, delete, anyone's | create, edit anyone's, delete their own |
 | Maps, regions | create, edit, hide, reveal, show to some players, close, open, delete | read (never the hidden ones they are not let in on), step into the ones that are open |
 | The gallery | add, rename, reveal, hide, take out, lay an image under a map | look through what the GM has revealed, pick one of those for a token, add token pictures of their own and take those out again |
 | Encounters | make, fill, rename, throw away, put down on a battle map | nothing: they see the tokens once the GM reveals them |
@@ -778,7 +778,10 @@ and the tools are in the corner.
 | Drawings, text and shapes, on battle maps | create, move, change, turn and resize, rub out, anyone's, hide, reveal, show to some players | create, and move, change, turn and resize, rub out their own (never a hidden one they are not let in on) |
 | Undo and redo | their own changes | their own changes to table notes, tokens and drawings |
 
-A table note can be deleted by whoever added it and by the GM, never by another player.
+A table note is a title and what it says, and nothing else: it has no type to choose,
+being a note. It is the players' to add. The GM adds none, a world marker being all a
+note is and more. It can be deleted by whoever added it and by the GM, never by another
+player.
 
 A token is deleted by anyone who can see it, locked or not: a player never deletes one
 that is hidden or under the fog, because to them it isn't there. Whoever deleted it

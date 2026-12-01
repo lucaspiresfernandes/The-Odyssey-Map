@@ -200,6 +200,8 @@ export interface SheetRow {
 	does: string;
 	/** Only the GM has it. */
 	gm?: boolean;
+	/** Only a player has it. */
+	player?: boolean;
 }
 
 export interface SheetSection {
@@ -288,7 +290,7 @@ export const SHEET: SheetSection[] = [
 			{ keys: [KEY.box], does: 'Select multiple markers' },
 			{ keys: [KEY.ruler], does: 'Measure a distance' },
 			{ keys: [KEY.point], does: 'Point at the map' },
-			{ keys: [KEY.note], does: 'Add a note' },
+			{ keys: [KEY.note], does: 'Add a note', player: true },
 			{ keys: [KEY.filter], does: 'Filter markers and regions' },
 			{ keys: [KEY.marker], does: 'Add a world marker', gm: true },
 			{ keys: [KEY.region], does: 'Draw a region', gm: true }

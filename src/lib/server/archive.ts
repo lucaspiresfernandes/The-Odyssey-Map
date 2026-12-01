@@ -509,7 +509,11 @@ function build(
 						id: newId(),
 						mapId: mapIds.get(on)!,
 						kind,
-						type: oneOf(marker.type, MARKER_TYPE_IDS as readonly MarkerType[], 'note'),
+						// A table note is a note, whatever an older export says of it.
+						type:
+							kind === 'world'
+								? oneOf(marker.type, MARKER_TYPE_IDS as readonly MarkerType[], 'note')
+								: 'note',
 						title: text(marker.title, LIMITS.title),
 						description: text(marker.description ?? '', LIMITS.description, false),
 						x: coord(marker.x),

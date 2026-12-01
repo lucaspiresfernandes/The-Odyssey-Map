@@ -28,7 +28,10 @@
 	let { mode, kind, campaignId, initial = {}, onsubmit, onclose }: Props = $props();
 
 	// Deliberately a one-time copy: the form owns its fields once it is open.
-	let type = $state<MarkerType>(untrack(() => initial.type ?? MARKER_TYPES[0].id));
+	// Only a world marker has a type to choose. A table note is a note.
+	let type = $state<MarkerType>(
+		untrack(() => (kind === 'world' ? (initial.type ?? MARKER_TYPES[0].id) : 'note'))
+	);
 	let title = $state(untrack(() => initial.title ?? ''));
 	let description = $state(untrack(() => initial.description ?? ''));
 	let hidden = $state(untrack(() => initial.hidden ?? false));
@@ -59,34 +62,37 @@
 
 <Modal title={heading} {onclose}>
 	<form class="grid gap-3.5" onsubmit={submit}>
-		<fieldset class="grid gap-[0.3em]">
-			<legend class="text-[13px] text-muted">Type</legend>
-			<div class="mt-1 flex flex-wrap gap-1.5">
-				{#each MARKER_TYPES as option (option.id)}
-					<!-- Each type is a pill in its own colour, which arrives as --c. -->
-					<label
-						class={[
-							'inline-flex cursor-pointer items-center gap-1.25 rounded-full border py-1 pr-2.5 pl-2 text-[13px] touch:py-2',
-							'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent',
-							type === option.id
-								? 'border-(--c) bg-(--c)/18 text-[color-mix(in_srgb,var(--c)_70%,white)]'
-								: 'text-muted'
-						]}
-						style:--c={option.color}
-					>
-						<input
-							class="pointer-events-none absolute opacity-0"
-							type="radio"
-							name="type"
-							value={option.id}
-							bind:group={type}
-						/>
-						<MarkerGlyph type={option.id} size={15} />
-						{option.label}
-					</label>
-				{/each}
-			</div>
-		</fieldset>
+		{#if kind === 'world'}
+			<!-- A table note has no type to choose: it is a note. -->
+			<fieldset class="grid gap-[0.3em]">
+				<legend class="text-[13px] text-muted">Type</legend>
+				<div class="mt-1 flex flex-wrap gap-1.5">
+					{#each MARKER_TYPES as option (option.id)}
+						<!-- Each type is a pill in its own colour, which arrives as --c. -->
+						<label
+							class={[
+								'inline-flex cursor-pointer items-center gap-1.25 rounded-full border py-1 pr-2.5 pl-2 text-[13px] touch:py-2',
+								'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent',
+								type === option.id
+									? 'border-(--c) bg-(--c)/18 text-[color-mix(in_srgb,var(--c)_70%,white)]'
+									: 'text-muted'
+							]}
+							style:--c={option.color}
+						>
+							<input
+								class="pointer-events-none absolute opacity-0"
+								type="radio"
+								name="type"
+								value={option.id}
+								bind:group={type}
+							/>
+							<MarkerGlyph type={option.id} size={15} />
+							{option.label}
+						</label>
+					{/each}
+				</div>
+			</fieldset>
+		{/if}
 
 		<label class="field">
 			<span>Title</span>
@@ -138,7 +144,7 @@
 		<div class="flex justify-end gap-2">
 			<button type="button" class="btn btn-ghost" onclick={onclose}>Cancel</button>
 			<button class="btn btn-primary" disabled={saving}>
-				{mode === 'create' ? 'Place marker' : 'Save'}
+				{mode === 'edit' ? 'Save' : kind === 'world' ? 'Place marker' : 'Add note'}
 			</button>
 		</div>
 	</form>

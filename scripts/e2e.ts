@@ -305,17 +305,16 @@ async function run() {
 	);
 	check('the player still never received the hidden text', !JSON.stringify(playerSocket.messages).includes(secret));
 
-	// A table note is deleted by whoever added it or by the GM, and by no other player.
+	// A table note is edited by anyone, and deleted by whoever added it or by the GM.
 	const noteId: string = gmSocket.messages.find((m) => m.t === 'event' && m.event.patch.marker?.title === 'Meet here at dawn')
 		?.event.patch.marker.id;
 	const retitled = await gm.command(campaign, { t: 'marker.update', id: noteId, changes: { title: 'Meet here at dusk' } });
 	check('the GM can edit a player\'s note', retitled.status === 200, `status ${retitled.status}`);
+	// Notes are the players' to add: the GM has world markers.
 	const gmNote = await gm.command(campaign, { t: 'marker.create', mapId, kind: 'player', title: 'The GM was here', x: 0.6, y: 0.6 });
-	const gmNoteId: string = gmNote.body.events?.[0]?.patch.marker.id;
-	playerSocket.ws.send(JSON.stringify({ t: 'cmd', id: 12, cmd: { t: 'marker.delete', id: gmNoteId } }));
+	check('the GM cannot add a table note', gmNote.status === 403, `status ${gmNote.status}`);
 	playerSocket.ws.send(JSON.stringify({ t: 'cmd', id: 10, cmd: { t: 'marker.delete', id: noteId } }));
 	await pause(500);
-	check('a player cannot delete a note someone else added', !!gmNoteId && ack(12)?.ok === false);
 	check('the player who added a note can delete it', ack(10)?.ok === true);
 	playerSocket.ws.send(JSON.stringify({ t: 'cmd', id: 11, cmd: { t: 'history.revert', seq: ack(10)?.undo?.[0] } }));
 	await pause(500);

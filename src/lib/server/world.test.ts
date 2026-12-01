@@ -203,16 +203,38 @@ describe('world markers', () => {
 });
 
 describe('player markers', () => {
-	test('anyone at the table can add and edit them', () => {
+	test('a player adds them, and anyone at the table can edit them', () => {
 		const marker = note(player);
 		perform(db, other, { t: 'marker.update', id: marker.id, changes: { description: 'Meet here at dawn' } });
-		perform(db, gm, { t: 'marker.update', id: marker.id, changes: { type: 'note' } });
+		perform(db, gm, { t: 'marker.update', id: marker.id, changes: { title: 'The honest innkeeper' } });
 
 		const [now] = getMapSnapshot(db, gm.campaignId, mapId, 'player')!.markers;
 		expect(now.description).toBe('Meet here at dawn');
-		expect(now.type).toBe('note');
+		expect(now.title).toBe('The honest innkeeper');
 		// Editing a note does not make it yours.
 		expect(now.authorId).toBe(player.userId);
+	});
+
+	test('the GM adds none: a world marker is all a note is and more', () => {
+		expect(refusal(() => note(gm))).toBe('forbidden');
+		expect(getMapSnapshot(db, gm.campaignId, mapId, 'gm')!.markers).toHaveLength(0);
+	});
+
+	test('a note has no type to choose', () => {
+		const [made] = perform(db, player, {
+			t: 'marker.create',
+			mapId,
+			kind: 'player',
+			type: 'quest',
+			title: 'Ask about the bell',
+			x: 0.4,
+			y: 0.4
+		});
+		expect((made.after as Marker).type).toBe('note');
+		// Nor is one given to it later, by anyone.
+		expect(perform(db, player, { t: 'marker.update', id: made.entityId, changes: { type: 'quest' } })).toHaveLength(0);
+		expect(perform(db, gm, { t: 'marker.update', id: made.entityId, changes: { type: 'treasure' } })).toHaveLength(0);
+		expect(getMapSnapshot(db, gm.campaignId, mapId, 'player')!.markers[0].type).toBe('note');
 	});
 
 	test('a note is deleted by whoever added it, or by the GM', () => {
@@ -229,10 +251,6 @@ describe('player markers', () => {
 		expect(getMapSnapshot(db, gm.campaignId, mapId, 'player')!.markers).toHaveLength(0);
 		perform(db, gm, { t: 'history.revert', seq: cleared.seq });
 		expect(getMapSnapshot(db, gm.campaignId, mapId, 'player')!.markers[0].id).toBe(second.id);
-
-		// The GM's own notes are not a player's to delete.
-		const gmNote = note(gm);
-		expect(refusal(() => perform(db, player, { t: 'marker.delete', id: gmNote.id }))).toBe('forbidden');
 	});
 
 	test('undo is no way around that', () => {
@@ -250,7 +268,7 @@ describe('player markers', () => {
 	});
 
 	test('they can never be hidden', () => {
-		const [event] = perform(db, gm, { t: 'marker.create', mapId, kind: 'player', title: 'Note', x: 0, y: 0, hidden: true });
+		const [event] = perform(db, player, { t: 'marker.create', mapId, kind: 'player', title: 'Note', x: 0, y: 0, hidden: true });
 		expect((event.after as Marker).hidden).toBe(false);
 		expect(refusal(() => perform(db, gm, { t: 'marker.update', id: event.entityId, changes: { hidden: true } }))).toBe('invalid');
 	});
@@ -561,11 +579,10 @@ describe('hidden regions', () => {
 		const events = [
 			...perform(db, gm, { t: 'map.update', id: inside, name: 'SECRET crypt' }),
 			...perform(db, gm, { t: 'marker.create', mapId: inside, kind: 'world', title: 'SECRET altar', x: 0.5, y: 0.5 }),
-			...perform(db, gm, { t: 'marker.create', mapId: inside, kind: 'player', title: 'SECRET note', x: 0.5, y: 0.5 }),
 			...perform(db, gm, { t: 'region.create', mapId: inside, name: 'SECRET vault', points: SQUARE }),
 			...perform(db, gm, { t: 'map.update', id: inside, image: picture().file })
 		];
-		expect(events).toHaveLength(6);
+		expect(events).toHaveLength(5);
 		expect(sentToPlayer(events)).toBe('[]');
 		expect(JSON.stringify(playerSees(mapId))).not.toContain('SECRET');
 

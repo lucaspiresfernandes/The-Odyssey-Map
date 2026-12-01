@@ -63,7 +63,16 @@ export function canCountToken(role: Role, token: { countHidden?: boolean }): boo
 	return role === 'gm' || !token.countHidden;
 }
 
-/** The GM owns world markers. Anyone at the table can add notes and edit them. */
+/**
+ * Putting a new marker on the map. World markers are the GM's to add, and
+ * table notes the players': the GM has no use for a note, a world marker
+ * being all a note is and more.
+ */
+export function canAddMarker(role: Role, kind: MarkerKind): boolean {
+	return kind === 'world' ? role === 'gm' : role === 'player';
+}
+
+/** The GM owns world markers. Anyone at the table can edit the notes on it. */
 export function canEditMarkerKind(role: Role, kind: MarkerKind): boolean {
 	return kind === 'player' || role === 'gm';
 }

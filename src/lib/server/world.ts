@@ -43,6 +43,7 @@ import {
 import { fogOf, isEye, isFogged, sightOf, type Sight } from '../shared/fog';
 import {
 	canChangeDrawing,
+	canAddMarker,
 	canEditMarkerKind,
 	canEditWorld,
 	canEndTurn,
@@ -506,7 +507,12 @@ function createMarker(db: Db, actor: Actor, raw: Record<string, unknown>): Store
 	if (map.kind === 'battle') fail('invalid', 'Markers and notes go on world maps.');
 	if (raw.kind !== 'world' && raw.kind !== 'player') fail('invalid', 'Unknown marker kind.');
 	const kind: MarkerKind = raw.kind;
-	requireMarkerEdit(actor, kind);
+	if (!canAddMarker(actor.role, kind)) {
+		fail(
+			'forbidden',
+			kind === 'world' ? 'Only the GM can add world markers.' : 'Table notes are for the players to add.'
+		);
+	}
 
 	const input = asMarkerChanges(db, actor, raw);
 	if (input.title === undefined) fail('invalid', "The title can't be empty.");
@@ -527,7 +533,8 @@ function createMarker(db: Db, actor: Actor, raw: Record<string, unknown>): Store
 			id,
 			mapId: map.id,
 			kind,
-			type: input.type ?? 'note',
+			// A table note is a note and nothing else: only a world marker has a type to choose.
+			type: kind === 'world' ? (input.type ?? 'note') : 'note',
 			title: input.title,
 			description: input.description ?? '',
 			x: input.x,
@@ -559,6 +566,8 @@ function updateMarker(db: Db, actor: Actor, id: string, rawChanges: unknown): St
 	}
 
 	const after: Marker = { ...before, ...changes };
+	// A table note stays a note, whatever type it is asked to be.
+	if (before.kind === 'player') after.type = 'note';
 	// Revealed to everyone, it is a secret with nobody.
 	if (!after.hidden) after.seenBy = [];
 	if (!MARKER_FIELDS.some((field) => markerDiffers(before, after, field))) return [];
