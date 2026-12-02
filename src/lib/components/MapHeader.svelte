@@ -1,10 +1,9 @@
 <script lang="ts">
-	// The bar over a map: the menu, the trail of maps on the way here, the
-	// way into the regions of this one, and what the GM opens from the top.
-	// A table display has none of it.
+	// The bar over a map: the menu, the trail of maps on the way here, and
+	// what the GM opens from the top. A table display has none of it.
 
 	import { KEY, ariaKey, keyLabel } from '#lib/client/keys.ts';
-	import type { Crumb, Region } from '#lib/shared/types.ts';
+	import type { Crumb } from '#lib/shared/types.ts';
 	import Menu from './Menu.svelte';
 	import ToolButton from './ToolButton.svelte';
 
@@ -13,12 +12,9 @@
 		isGm: boolean;
 		/** The maps on the way here, the first map of the campaign first. */
 		trail: Crumb[];
-		regions: Region[];
 		mapId: string;
 		/** The address of a map of this campaign. */
 		mapUrl: (mapId: string) => string;
-		/** Steps into a region. */
-		enter: (region: Region) => void;
 		/** The live connection is down. */
 		offline: boolean;
 		onsettings: () => void;
@@ -34,10 +30,8 @@
 		display,
 		isGm,
 		trail,
-		regions,
 		mapId,
 		mapUrl,
-		enter,
 		offline,
 		onsettings,
 		onseats,
@@ -85,29 +79,6 @@
 					<span class="font-semibold" aria-current="page">{crumb.name}</span>
 				{/if}
 			{/each}
-			{#if regions.length}
-				<!-- The same doorways as on the map, for keyboards and screen readers. -->
-				<select
-					class="ml-1.5 cursor-pointer rounded-lg border bg-panel-2 px-1.5 py-0.75 font-sans text-[13px] text-muted touch:min-h-9 touch:min-w-28 touch:text-base"
-					aria-label="Step into a region of this map"
-					onchange={(e) => {
-						const region = regions.find((r) => r.id === e.currentTarget.value);
-						e.currentTarget.value = '';
-						if (region) enter(region);
-					}}
-				>
-					<option value="">Step into…</option>
-					{#each regions as region (region.id)}
-						{#if isGm || !region.closed}
-							<option value={region.id}>
-								{region.name}{region.hidden ? (isGm ? ' (hidden)' : ' (a secret)') : ''}{region.closed
-									? ' (closed)'
-									: ''}
-							</option>
-						{/if}
-					{/each}
-				</select>
-			{/if}
 		</nav>
 	</div>
 

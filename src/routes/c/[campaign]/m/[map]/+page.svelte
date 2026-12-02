@@ -1455,10 +1455,8 @@
 		{display}
 		{isGm}
 		trail={world.trail}
-		regions={world.regions}
 		mapId={world.map.id}
 		{mapUrl}
-		{enter}
 		offline={live.status === 'offline'}
 		onsettings={() => (settings = 'name')}
 		onseats={() => (seating = true)}
