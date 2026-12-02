@@ -27,6 +27,8 @@
     camp: "M3 20 12 5l9 15Z M12 20v-5.5 M10 3l2 2 2-2",
     // A road running off into the distance, with its dashed middle.
     road: "M9 4 4 20 M15 4l5 16 M12 5v2 M12 10.5v2.5 M12 16.5v3.5",
+    // Stone bridge: the deck on two piers, with an arch between them.
+    bridge: "M2.5 8h19 M5 8v12 M19 8v12 M8.5 20v-3.5a3.5 3.5 0 0 1 7 0V20",
     // Twin mountain peaks.
     natural_feature: "M2.5 19 9 7.5l4 7 2.5-3.5 6 8Z",
     // Flag.
