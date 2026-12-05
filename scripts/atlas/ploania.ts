@@ -28,9 +28,9 @@ import { readStrokes } from './bridges.ts';
 import { fbm, smoothstep } from './fields.ts';
 import { paint, prepare, type View } from './paint.ts';
 import type { Window, World } from './piece.ts';
-import { drawTown, farmsOf, groundOf, readHeat, settle, type Route } from './settle.ts';
+import { drawTown, farmsOf, fellingOf, groundOf, readHeat, settle, type Route, type Works } from './settle.ts';
 import { survey as readSurvey } from './survey.ts';
-import { buildTerrain, refine, type Patch, type River, type Terrain } from './terrain.ts';
+import { buildTerrain, raiseOn, raiseVolcano, refine, type Patch, type River, type Terrain, type Volcano } from './terrain.ts';
 
 const SOURCE = 'data/uploads/F12oYsSXEh-0Y5VsNj0fWnc.webp';
 const CACHE = 'maps/.cache';
@@ -104,7 +104,24 @@ async function terrainOf(): Promise<Terrain> {
 	return terrain;
 }
 
-const terrain = await terrainOf();
+/**
+ * Volcanoes raised on the land once it is worn, each where a marker on the
+ * map stands. They are put in on every run and never kept with the
+ * terrain, so one can be added, moved or taken away without the land
+ * being worn again, and without a river or a town anywhere else moving.
+ */
+const VOLCANOES: Volcano[] = [
+	// The Ironveil Mountains of Udrurg: the top of the mountain their marker on the world map stands at the foot of.
+	{ x: 0.70325, y: 0.0589, crater: 0.0019, rise: 0.08 }
+];
+
+const worn = await terrainOf();
+const terrain: Terrain = { ...worn, height: { ...worn.height, d: worn.height.d.slice() }, craters: [...worn.craters] };
+const raised = VOLCANOES.map((volcano) => {
+	const crater = raiseVolcano(terrain, volcano, SEED);
+	log(`volcano raised at ${crater.u.toFixed(0)}, ${crater.v.toFixed(0)}: rim ${crater.rim.toFixed(2)}`);
+	return crater;
+});
 const fields = prepare(survey, terrain);
 const heat = value('settle');
 const spans = value('bridges');
@@ -129,11 +146,29 @@ async function readRoutes(file: string): Promise<Route[]> {
 		})
 	}));
 }
+/**
+ * Places built by hand, which no heatmap has a patch for. The Crimson
+ * Coliseum is the crater in the Ironveil Mountains: the ground round it
+ * is cleared and built on, and a path comes up to it from Tarn-Vul.
+ */
+const [coliseum] = raised;
+const works: Works[] = [
+	{
+		name: 'Crimson Coliseum',
+		x: coliseum.u,
+		y: coliseum.v,
+		inner: coliseum.radius * 1.2,
+		outer: coliseum.radius * 2.4,
+		// The middle of Tarn-Vul's region on the world map.
+		from: [0.69293 * W, 0.08678 * H]
+	}
+];
 const town = heat
-	? settle(survey, terrain, await readHeat(heat, W, H), SEED, log, spans ? await readStrokes(spans, W, H) : [], marked ? await readRoutes(marked) : [])
+	? settle(survey, terrain, await readHeat(heat, W, H), SEED, log, spans ? await readStrokes(spans, W, H) : [], marked ? await readRoutes(marked) : [], works)
 	: null;
 const built = town ? groundOf(town) : undefined;
 const farms = town && !flag('wild') ? farmsOf(town) : undefined;
+const felled = town ? fellingOf(town) : undefined;
 
 /**
  * Atlantis is a box of open sea on the world map. Its own map shows what
@@ -165,7 +200,7 @@ function sunkenCity(cx: number, cy: number, radius: number): View['extra'] {
 }
 
 async function save(name: string, view: View) {
-	const rgb = paint(fields, { ...view, built, farms });
+	const rgb = paint(fields, { ...view, built, farms, felled });
 	if (town) drawTown(rgb, view, town);
 	const file = `${OUT}/${name}${draft ? '.draft' : ''}.webp`;
 	await sharp(rgb, { raw: { width: view.width, height: view.height, channels: 3 }, limitInputPixels: false })
@@ -179,7 +214,8 @@ async function save(name: string, view: View) {
  * It comes from the old map and the terrain and nothing else, so it is
  * kept from one run to the next: towns and bridges can be drawn over and
  * over without working it out again. A terrain built since then, or
- * --fresh, has it worked out anew.
+ * --fresh, has it worked out anew. What is kept is the worn land alone:
+ * the volcanoes are raised on it each time.
  */
 async function fineGround(): Promise<Patch> {
 	const CELL = 0.5;
@@ -187,13 +223,16 @@ async function fineGround(): Promise<Patch> {
 	const w = W / CELL;
 	const h = H / CELL;
 	const kept = existsSync(file) ? statSync(file) : null;
+	let ground: Patch;
 	if (!flag('fresh') && kept && kept.size === w * h * 4 && kept.mtimeMs > statSync(`${CACHE}/heights.bin`).mtimeMs) {
 		log('ground reused');
-		return { x0: 0, y0: 0, cell: CELL, grid: { w, h, d: new Float32Array(await Bun.file(file).arrayBuffer()) } };
+		ground = { x0: 0, y0: 0, cell: CELL, grid: { w, h, d: new Float32Array(await Bun.file(file).arrayBuffer()) } };
+	} else {
+		ground = refine(survey, worn, [0, 0, W, H], CELL, SEED);
+		log(`ground worked out at ${ground.grid.w}x${ground.grid.h}`);
+		await Bun.write(file, ground.grid.d);
 	}
-	const ground = refine(survey, terrain, [0, 0, W, H], CELL, SEED);
-	log(`ground worked out at ${ground.grid.w}x${ground.grid.h}`);
-	await Bun.write(file, ground.grid.d);
+	for (const crater of raised) raiseOn(ground.grid, ground.x0, ground.y0, CELL, crater, terrain.repose, SEED);
 	return ground;
 }
 
@@ -342,8 +381,12 @@ for (const region of regions) {
 	const closer = Math.min(4, 6400 / Math.max(across, down)) / (draft ? 3 : 1);
 	// The ground is worked out again for this window, about two pixels to a cell.
 	const win: [number, number, number, number] = [x0 * W, y0 * H, x1 * W, y1 * H];
-	const ground = draft ? undefined : refine(survey, terrain, win, closer > 2.8 ? 0.25 : 0.5, SEED);
-	if (ground) log(`${region.name}: ground worked out at ${ground.grid.w}x${ground.grid.h}`);
+	// Worked out from the worn land, and the volcanoes raised on it after, as they are on the world's.
+	const ground = draft ? undefined : refine(survey, worn, win, closer > 2.8 ? 0.25 : 0.5, SEED);
+	if (ground) {
+		for (const crater of raised) raiseOn(ground.grid, ground.x0, ground.y0, ground.cell, crater, terrain.repose, SEED);
+		log(`${region.name}: ground worked out at ${ground.grid.w}x${ground.grid.h}`);
+	}
 	await save(region.name, {
 		ground,
 		x0: x0 * W,

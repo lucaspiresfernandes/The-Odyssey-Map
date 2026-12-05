@@ -5,7 +5,7 @@
 // Distances are in survey cells throughout. Heights run from 0 at sea
 // level to about 1 at the highest summit.
 
-import { blur, distanceTo, fbm, grid, noise, resample, ridged, sample, sampleLinear, smoothstep, type Grid } from './fields.ts';
+import { blur, clamp, distanceTo, fbm, grid, noise, resample, ridged, sample, sampleLinear, smoothstep, type Grid } from './fields.ts';
 import type { Survey } from './survey.ts';
 
 export interface Summit {
@@ -28,7 +28,15 @@ export interface Crater {
 	/** How high the rim stands and the bottom lies. */
 	rim: number;
 	floor: number;
+	/**
+	 * Set for a volcano raised on a mountain that was already worn (see
+	 * raiseVolcano): how far the ground under it was pushed up.
+	 */
+	raised?: number;
 }
+
+/** How deep a crater is for how wide it is: rim to floor, for a rim one survey cell from the middle. */
+const DEEP = 0.011;
 
 /**
  * How far a spot is from the middle of a crater: 0 in the middle, 1 on the
@@ -39,9 +47,12 @@ export function craterSpan(c: Crater, u: number, v: number, seed: number): numbe
 }
 
 /** Cuts the craters into a piece of ground whose corner and cell size are given in survey cells. */
-function stampCraters(g: Grid, x0: number, y0: number, cell: number, craters: Crater[], repose: number, seed: number) {
+export function stampCraters(g: Grid, x0: number, y0: number, cell: number, craters: Crater[], repose: number, seed: number) {
 	for (const c of craters) {
-		const reach = c.radius * 2.1;
+		// Round a raised volcano the wall goes on down until it meets the ground, to the sea if it must.
+		const steep = repose * c.radius;
+		const most = c.raised ? 2.8 + Math.max(0, c.rim - 2.1 * steep) / (0.8 * steep) : 1.5;
+		const reach = c.radius * Math.max(2.1, most * 1.15);
 		const left = Math.max(0, Math.floor((c.u - reach - x0) / cell));
 		const right = Math.min(g.w - 1, Math.ceil((c.u + reach - x0) / cell));
 		const top = Math.max(0, Math.floor((c.v - reach - y0) / cell));
@@ -51,7 +62,7 @@ function stampCraters(g: Grid, x0: number, y0: number, cell: number, craters: Cr
 				const u = x0 + (x + 0.5) * cell;
 				const v = y0 + (y + 0.5) * cell;
 				const span = craterSpan(c, u, v, seed);
-				if (span >= 1.5) continue;
+				if (span >= most) continue;
 				const i = y * g.w + x;
 				// Gullies down the walls, inside and out, and broken rock all over:
 				// cut into the worn ground smooth, it would look pressed in with a thumb.
@@ -65,6 +76,22 @@ function stampCraters(g: Grid, x0: number, y0: number, cell: number, craters: Cr
 					// The bowl: steep under the rim, a floor in the middle.
 					const wall = smoothstep(0.3, 0.75, span) * (1 - smoothstep(0.92, 1, span));
 					g.d[i] = c.floor + depth * Math.pow(span, 2.4) + lip + depth * (0.09 * gullies * wall + 0.05 * rubble);
+				} else if (c.raised) {
+					// The mountain's own ridges are the slopes of this one. Only where
+					// the ground lies below the rim is a wall built up to it: steepest
+					// under the rim, easing as it comes down, furrowed like the bowl,
+					// and run into the ground it meets with no crease between them.
+					const t = span - 1;
+					const fall = steep * (t < 1.5 ? (2 - 0.4 * t) * t : 2.1 + 0.8 * (t - 1.5));
+					const bent = angle + 0.11 * fbm(u / 14, v / 14, seed + 114, 2);
+					const rib = (many: number, k: number) =>
+						1 - 2 * Math.abs(noise(Math.cos(bent) * many + 40, Math.sin(bent) * many + span * 0.5, seed + 115 + k));
+					const ribs = (rib(3.4, 0) + 0.45 * rib(8, 1)) * smoothstep(0, 0.7, t);
+					const broken = rubble + 0.6 * fbm(u / 0.9, v / 0.9, seed + 117, 2);
+					const outer = c.rim + lip - fall + depth * (0.2 * (ribs - 0.5) * (0.5 + 0.5 * Math.min(t, 1)) + 0.2 * broken) * smoothstep(1, 1.1, span);
+					const soft = 0.3 * depth;
+					const over = clamp(0.5 + (0.5 * (outer - g.d[i])) / soft);
+					g.d[i] += (outer - g.d[i]) * over + soft * over * (1 - over);
 				} else {
 					// The rim runs all the way round: where a valley had cut down
 					// through it, the slope outside is built back up to it.
@@ -79,6 +106,78 @@ function stampCraters(g: Grid, x0: number, y0: number, cell: number, craters: Cr
 			}
 		}
 	}
+}
+
+export interface Volcano {
+	/** The middle of its crater, in fractions of the map. */
+	x: number;
+	y: number;
+	/** How far across the crater is, rim to middle, in fractions of the map's width. */
+	crater: number;
+	/** How far the mountain under it is pushed up, in the terrain's heights. */
+	rise: number;
+}
+
+/** How far out from a raised volcano the ground is pushed up, in crater radii. */
+const SWELL = 3.4;
+
+/**
+ * Puts a raised volcano into a piece of worn ground whose corner and cell
+ * size are given in survey cells: the ground swells up under it, valleys
+ * and ridges and all, and the crater is cut into the top. Once for each
+ * piece of ground: a second time would push it up again.
+ */
+export function raiseOn(g: Grid, x0: number, y0: number, cell: number, c: Crater, repose: number, seed: number) {
+	swell(g, x0, y0, cell, c, seed);
+	stampCraters(g, x0, y0, cell, [c], repose, seed);
+}
+
+/** Pushes the ground up under a raised volcano, most at its middle and less and less further out. */
+function swell(g: Grid, x0: number, y0: number, cell: number, c: Crater, seed: number) {
+	const reach = c.radius * SWELL * 1.15;
+	const left = Math.max(0, Math.floor((c.u - reach - x0) / cell));
+	const right = Math.min(g.w - 1, Math.ceil((c.u + reach - x0) / cell));
+	const top = Math.max(0, Math.floor((c.v - reach - y0) / cell));
+	const bottom = Math.min(g.h - 1, Math.ceil((c.v + reach - y0) / cell));
+	for (let y = top; y <= bottom; y++) {
+		for (let x = left; x <= right; x++) {
+			const i = y * g.w + x;
+			// Not the sea.
+			if (g.d[i] <= 0) continue;
+			const span = craterSpan(c, x0 + (x + 0.5) * cell, y0 + (y + 0.5) * cell, seed);
+			if (span < SWELL) g.d[i] += (c.raised ?? 0) * (1 - smoothstep(0.6, SWELL, span));
+		}
+	}
+}
+
+/**
+ * Raises a volcano on a mountain that is already worn, at the very spot it
+ * is asked for: a summit given to buildTerrain changes how the whole land
+ * around it wears, rivers and all, and its crater goes wherever the
+ * wearing left the highest ground. This one moves nothing else. The
+ * mountain is pushed up where it stands, so its ridges and valleys become
+ * the volcano's slopes, and the top is cut off at the rim and hollowed
+ * out. The rim is put where most of the ground that far out stands, so
+ * little of it has to be built and the highest crags stand over it.
+ */
+export function raiseVolcano(terrain: Terrain, at: Volcano, seed: number): Crater {
+	const u = at.x * terrain.w;
+	const v = at.y * terrain.h;
+	const radius = at.crater * terrain.w;
+	const crater: Crater = { u, v, radius, rim: 0, floor: 0, raised: at.rise };
+	// The swelling first, with no crater yet, to see where the rim comes.
+	swell(terrain.height, 0, 0, 1, crater, seed);
+	const around: number[] = [];
+	for (let a = 0; a < 96; a++) {
+		const angle = (a / 96) * Math.PI * 2;
+		around.push(sampleLinear(terrain.height, u + Math.cos(angle) * radius, v + Math.sin(angle) * radius));
+	}
+	around.sort((a, b) => a - b);
+	crater.rim = around[Math.floor(around.length * 0.55)];
+	crater.floor = crater.rim - DEEP * radius;
+	terrain.craters.push(crater);
+	stampCraters(terrain.height, 0, 0, 1, [crater], terrain.repose, seed);
+	return crater;
 }
 
 export interface River {
@@ -504,7 +603,7 @@ export function buildTerrain(survey: Survey, opts: TerrainOptions): Terrain {
 		}
 		around.sort((a, b) => a - b);
 		const rim = around[Math.floor(around.length * 0.5)];
-		craters.push({ u: cu, v: cv, radius, rim, floor: rim - 0.011 * radius });
+		craters.push({ u: cu, v: cv, radius, rim, floor: rim - DEEP * radius });
 		log(`crater at ${cu.toFixed(0)}, ${cv.toFixed(0)}: summit ${best.toFixed(2)}, rim ${rim.toFixed(2)}`);
 	}
 	stampCraters(ground, 0, 0, 1, craters, repose, seed);

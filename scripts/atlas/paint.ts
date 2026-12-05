@@ -6,7 +6,7 @@
 
 import { blur, cells, clamp, fbm, noise, patchwork, sample, sampleLinear, smoothstep, type Grid } from './fields.ts';
 import type { Survey } from './survey.ts';
-import { coastAt, craterSpan, type Patch, type Terrain } from './terrain.ts';
+import { coastAt, craterSpan, type Crater, type Patch, type Terrain } from './terrain.ts';
 
 export interface View {
 	/** The window, in survey cells. */
@@ -34,6 +34,8 @@ export interface View {
 	 * further from the city, and the rest of the land is left as it was.
 	 */
 	farms?: (u: number, v: number) => number;
+	/** How much of the woods at a spot was felled to clear the ground, 0..1: there the trees are gone, as they are not in a town. */
+	felled?: (u: number, v: number) => number;
 	/** Extra touches that belong to one window only. */
 	extra?: (u: number, v: number, depth: number) => number;
 }
@@ -55,6 +57,19 @@ export function prepare(survey: Survey, terrain: Terrain): Fields {
 	const relief = { w: wide.w, h: wide.h, d: wide.d };
 	for (let i = 0; i < relief.d.length; i++) relief.d[i] = terrain.height.d[i] - wide.d[i];
 	return { survey, terrain, relief, lagoon: blur(survey.sand, 26), massif: blur(survey.mountains, 9), openSea: blur(survey.coast, 45) };
+}
+
+/**
+ * How burnt the ground is round the crater of a volcano raised on a mountain
+ * (see raiseVolcano): all of it at the rim, none a little way down the slopes.
+ */
+function scorched(craters: Crater[], u: number, v: number, seed: number): number {
+	let most = 0;
+	for (const c of craters) {
+		if (!c.raised || Math.abs(u - c.u) > c.radius * 2.2 || Math.abs(v - c.v) > c.radius * 2.2) continue;
+		most = Math.max(most, 1 - smoothstep(1, 1.8, craterSpan(c, u, v, seed)));
+	}
+	return most;
 }
 
 /** Ground too small for the terrain's own cells: finer the closer the view. */
@@ -191,6 +206,7 @@ export function paint(f: Fields, view: View): Uint8Array {
 			cover *= 1 - smoothstep(0.25, 0.5, sampleLinear(survey.sand, u, v));
 			cover *= smoothstep(0.6, 2.2, shore);
 			if (sampleLinear(survey.lake, u, v) > -0.6) cover = 0;
+			if (cover > 0 && view.felled) cover *= 1 - view.felled(u, v);
 			if (cover > 0.02) {
 				// The canopy, as bumps for the light to catch.
 				const crowns = 1 - cells(u / 1.7, v / 1.7, seed + 80);
@@ -371,9 +387,19 @@ export function paint(f: Fields, view: View): Uint8Array {
 					g += (76 + ash - g) * pit * 0.85;
 					b += (68 + ash - b) * pit * 0.85;
 				}
+				// Ash lies round the crater of a volcano raised on a mountain, thinning down
+				// the slopes: the rock below it is the mountain's own, coloured as the rest.
+				const burnt = scorched(terrain.craters, u, v, seed);
+				if (burnt > 0) {
+					const cinder = 8 * speck + 9 * fbm(u / 1.6, v / 1.6, seed + 113, 3);
+					const much = 0.5 * burnt;
+					r += (106 + cinder - r) * much;
+					g += (92 + cinder - g) * much;
+					b += (86 + cinder - b) * much;
+				}
 				const snowline = 0.7 - 0.2 * cold + 0.12 * hot + 0.05 * speck;
 				const snow =
-					smoothstep(snowline, snowline + 0.1, level) * (1 - 0.6 * smoothstep(0.012, 0.03, slope)) * (1 - pit);
+					smoothstep(snowline, snowline + 0.1, level) * (1 - 0.6 * smoothstep(0.012, 0.03, slope)) * (1 - Math.max(pit, burnt));
 				if (snow > 0) {
 					r += (244 - r) * snow;
 					g += (246 - g) * snow;

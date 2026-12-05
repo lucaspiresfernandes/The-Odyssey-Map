@@ -296,8 +296,49 @@ export interface Town {
 	plots: Plot[];
 	/** How much the cities make themselves felt on the land around: where their fields are. */
 	felt: Grid;
-	/** Roads between settlements: x, y a point, and for each stretch whether it crosses water. */
-	roads: { points: Float32Array; bridge: Uint8Array }[];
+	/** Roads between settlements: x, y a point, and for each stretch whether it crosses water. A path is a road half as wide. */
+	roads: { points: Float32Array; bridge: Uint8Array; path?: boolean }[];
+	/** Ground cleared by hand round the places in `works`. */
+	clearings: Clearing[];
+}
+
+/**
+ * A place built by hand and not read from the heatmap, round something the
+ * land already has: a ring of ground cleared about it, buildings on the ring
+ * with their fronts to the middle, and a path up to it from a city. In survey cells.
+ */
+export interface Works {
+	name: string;
+	x: number;
+	y: number;
+	/** The ring that is cleared and built on: from this far out from the middle to this far. */
+	inner: number;
+	outer: number;
+	/** A spot in the city the path comes up from. */
+	from: [number, number];
+}
+
+export interface Clearing {
+	x: number;
+	y: number;
+	inner: number;
+	outer: number;
+	seed: number;
+}
+
+/** How much of the ground at a spot was cleared by hand: all of it inside a clearing's edge, which is nearly a circle, as a thing laid out is. */
+function clearedAt(clearings: Clearing[], u: number, v: number, ring = false): number {
+	let most = 0;
+	for (const c of clearings) {
+		if (Math.abs(u - c.x) > c.outer * 1.15 || Math.abs(v - c.y) > c.outer * 1.15) continue;
+		const far = Math.hypot(u - c.x, v - c.y);
+		const edge = c.outer * (1 + 0.06 * fbm(u / 7, v / 7, c.seed + 61, 2));
+		let much = smoothstep(edge + 0.5, edge - 0.5, far);
+		// The ground that is trodden is the ring, not what the ring goes round.
+		if (ring) much *= smoothstep(c.inner - 0.7, c.inner + 0.3, far);
+		most = Math.max(most, much);
+	}
+	return most;
 }
 
 /** A block of houses is about this many cells across. */
@@ -488,7 +529,8 @@ export function settle(
 	seed: number,
 	log: (line: string) => void,
 	strokes: Span[] = [],
-	routes: Route[] = []
+	routes: Route[] = [],
+	works: Works[] = []
 ): Town {
 	const { w, h } = survey;
 	const { density: D, core, people, spots } = grow(heat.density, heat.people, seed);
@@ -640,7 +682,9 @@ export function settle(
 		 */
 		/** How much easier the going is along a road already laid. */
 		let follow = 0.4;
-		const lay = (sx: number, sy: number, most: number, to: [number, number] | null, room = to ? 70 : 100, roads = false): boolean => {
+		/** While set, every cell a road is first laid over is noted in it. */
+		let fresh: Uint8Array | null = null;
+		const lay =(sx: number, sy: number, most: number, to: [number, number] | null, room = to ? 70 : 100, roads = false): boolean => {
 			const [tx, ty] = to ?? [sx, sy];
 			const x0 = Math.max(0, Math.floor((Math.min(sx, tx) - room) / 2));
 			const x1 = Math.min(gw - 1, Math.ceil((Math.max(sx, tx) + room) / 2));
@@ -742,6 +786,10 @@ export function settle(
 			for (let n = goal; from[n] >= 0; n = from[n]) {
 				const A = (((n / bw) | 0) + y0) * gw + (n % bw) + x0;
 				const B = (((from[n] / bw) | 0) + y0) * gw + (from[n] % bw) + x0;
+				if (fresh) {
+					if (!trod[A]) fresh[A] = 1;
+					if (!trod[B]) fresh[B] = 1;
+				}
 				trod[A] = trod[B] = 1;
 				// The bridge itself is the road over the water: no line is drawn along it.
 				if (deck[A] && deck[A] === deck[B]) {
@@ -886,6 +934,23 @@ export function settle(
 			const over = crossed.reduce((sum, c) => sum + c, 0);
 			log(`${bridges.length} bridges over the sea: ${over} with a road over them, ${led} more joined to the roads`);
 		}
+		// Last of all, so that no other road is laid any differently for them: a path up to each place
+		// built by hand, from the square of its city to the edge of its ring on the side the city lies.
+		const footway = new Uint8Array(gw * gh);
+		for (const site of works) {
+			let city: Spot | null = null;
+			for (const town of towns) {
+				if (!town.city) continue;
+				const far = Math.hypot(town.spot.x - site.from[0], town.spot.y - site.from[1]);
+				if (!city || far < Math.hypot(city.x - site.from[0], city.y - site.from[1])) city = town.spot;
+			}
+			if (!city) continue;
+			const far = Math.hypot(city.x - site.x, city.y - site.y) || 1;
+			fresh = footway;
+			const up = lay(site.x + ((city.x - site.x) / far) * (site.inner + 0.5), site.y + ((city.y - site.y) / far) * (site.inner + 0.5), Infinity, [city.x, city.y], 120);
+			fresh = null;
+			log(up ? `${site.name}: a path laid up to it, ${Math.round(far)} cells as the crow flies` : `${site.name}: no way up to it by land`);
+		}
 
 		// What was trodden is a web. Each stretch of it between two forks becomes one smooth line.
 		// A road comes to a bridge at the very spot the bridge ends, and stops there.
@@ -955,7 +1020,9 @@ export function settle(
 					}
 				}
 			}
-			roads.push({ points: Float32Array.from(pts), bridge });
+			// A stretch nothing but a path was laid along is a path.
+			const path = chain.slice(1, -1).every((n) => footway[n]) && (footway[chain[0]] === 1 || footway[chain[chain.length - 1]] === 1);
+			roads.push({ points: Float32Array.from(pts), bridge, path });
 		};
 		for (const [n, list] of joins) if (list.length !== 2 || gate.has(n)) for (const m of list) if (!done.has(key(n, m))) stretch(n, m);
 		for (const [n, list] of joins) for (const m of list) if (!done.has(key(n, m))) stretch(n, m);
@@ -1101,6 +1168,63 @@ export function settle(
 		}
 	}
 	log(sights + ' sights raised in them');
+
+	// ------------------------------------------------------ built by hand
+	// A ring of cleared ground round each place in `works`: the big buildings a crowd needs, spaced
+	// evenly round it, and houses between them. Every one has its front to the middle.
+	const clearings: Clearing[] = [];
+	for (const site of works) {
+		const roll = dice(Math.floor(hash(site.x | 0, site.y | 0, seed + 5) * 4294967296));
+		const who = PEOPLES[folk(site.x, site.y)];
+		clearings.push({ x: site.x, y: site.y, inner: site.inner, outer: site.outer, seed });
+		const deep = site.outer - site.inner;
+		const mid = site.inner + deep * 0.52;
+		const kinds: Kind[] = ['inn', 'stores', 'temple', 'inn', 'guildhall', 'market', 'stores'];
+		const count = Math.max(3, Math.floor((2 * Math.PI * mid) / 10));
+		const first = roll() * Math.PI * 2;
+		let halls = 0;
+		for (let k = 0; k < count; k++) {
+			const kind = kinds[k % kinds.length];
+			for (let tries = 0; tries < 8; tries++) {
+				const a = first + ((k + (roll() - 0.5) * 0.6) / count) * Math.PI * 2;
+				const far = mid + (roll() - 0.5) * 1;
+				const nx = site.x + Math.cos(a) * far;
+				const ny = site.y + Math.sin(a) * far;
+				if (!free(nx, ny, REACH[kind])) continue;
+				const made = notable(kind, nx, ny, a + Math.PI / 2, who, roll);
+				buildings.push(...made.buildings);
+				plots.push(...made.plots);
+				keep(nx, ny, made.reach);
+				halls++;
+				break;
+			}
+		}
+		const homes: Building[] = [];
+		const want = Math.round((Math.PI * (site.outer ** 2 - site.inner ** 2)) / 12);
+		const near = site.inner + 0.9;
+		const out = site.outer * 0.94 - 0.9;
+		for (let tries = 0; homes.length < want && tries < want * 40; tries++) {
+			const a = roll() * Math.PI * 2;
+			const far = Math.sqrt(near * near + roll() * (out * out - near * near));
+			const hx = site.x + Math.cos(a) * far;
+			const hy = site.y + Math.sin(a) * far;
+			const facing = a + Math.PI / 2 + (roll() - 0.5) * 0.5;
+			const big = who.size * 0.8;
+			let hw = (0.33 + 0.14 * roll()) * big;
+			let hl = (0.5 + 0.34 * roll()) * big;
+			hl = hw * 1.05 + (hl - hw * 1.05) * who.long;
+			if (roll() < who.round) hl = hw = (hl + hw) * 0.5;
+			const [r, g, b] = roofOf(who, 0.4 + 0.5 * roll(), roll);
+			const c = Math.cos(facing);
+			const s = Math.sin(facing);
+			const home: Building = { x: hx, y: hy, hl, hw, c, s, tall: 0.26 + 0.2 * roll(), r, g, b, round: hl === hw };
+			if (isKept(hx, hy, hl + 0.3) || !dry(hx, hy, 1.5) || way[cell(hx, hy)] || way[cell(hx + c * hl, hy + s * hl)] || way[cell(hx - c * hl, hy - s * hl)]) continue;
+			if (homes.some((other) => !apart(home, other, 0.35))) continue;
+			homes.push(home);
+			buildings.push(home);
+		}
+		log(`${site.name}: ${halls} halls and ${homes.length} houses built round it`);
+	}
 
 	// ------------------------------------------------------------ blocks
 	// The ground is cut into blocks, one around each of a scatter of points, with lanes where two blocks meet.
@@ -1328,7 +1452,12 @@ export function settle(
 	for (let i = 0; i < w * h; i++) clear.d[i] = clamp(clear.d[i] * 5);
 	// The bridges last: they stand over the water, and bare no ground.
 	for (const bridge of bridges) buildings.push(...bridgeParts(bridge));
-	return { w, h, clear, people, buildings, lanes: used, squares, plots, felt: blur(D, FARMS), roads };
+	return { w, h, clear, people, buildings, lanes: used, squares, plots, felt: blur(D, FARMS), roads, clearings };
+}
+
+/** For the painter: how much of the woods at a spot was felled to clear the ground. */
+export function fellingOf(town: Town): NonNullable<View['felled']> {
+	return (u, v) => clearedAt(town.clearings, u, v);
 }
 
 /** For the painter: how much the cities are felt at a spot, which is where their fields lie. */
@@ -1339,7 +1468,8 @@ export function farmsOf(town: Town): NonNullable<View['farms']> {
 /** For the painter: how bare the ground at a spot is, and its colour. */
 export function groundOf(town: Town): NonNullable<View['built']> {
 	return (u, v, tone) => {
-		const close = sampleLinear(town.clear, u, v);
+		// Ground cleared by hand is trodden all over, houses or none.
+		const close = Math.max(sampleLinear(town.clear, u, v), 0.75 * clearedAt(town.clearings, u, v, true));
 		if (close < 0.04) return 0;
 		const who = PEOPLES[town.people[clamp(v | 0, 0, town.h - 1) * town.w + clamp(u | 0, 0, town.w - 1)]];
 		const open = smoothstep(0.04, 0.35, close);
@@ -1420,9 +1550,12 @@ export function drawTown(rgb: Uint8Array, view: View, town: Town) {
 	// A road has a darker verge when there is room to show one; a bridge is stone, and a little wider.
 	const broad = Math.max(0.7, 0.3 * k);
 	for (const pass of fine ? [VERGE, ROAD] : [ROAD]) {
-		for (const { points, bridge } of town.roads) {
+		for (const { points, bridge, path } of town.roads) {
+			// A path is half a road's width, and too slight to have a verge.
+			if (path && pass === VERGE) continue;
+			const wide = path ? Math.max(0.6, broad * 0.55) : broad;
 			for (let j = 0; j < bridge.length; j++) {
-				const half = pass === VERGE ? broad + 0.9 : broad + (bridge[j] ? 0.12 * k : 0);
+				const half = pass === VERGE ? wide + 0.9 : wide + (bridge[j] ? 0.12 * k : 0);
 				line(points[j * 2], points[j * 2 + 1], points[j * 2 + 2], points[j * 2 + 3], half, pass === VERGE ? VERGE : bridge[j] ? BRIDGE : ROAD, pass !== VERGE);
 			}
 		}
