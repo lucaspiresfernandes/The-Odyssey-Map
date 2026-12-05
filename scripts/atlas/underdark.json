@@ -1,0 +1,57 @@
+{
+	"about": "Where things lie in the Underdark. Every position is a fraction of the map, the same as on the surface map and its markers: the two maps share one frame, so a place below lies under the same spot above. Change a number here and draw the map again.",
+
+	"pillars": [
+		{ "name": "Cleforte Range", "at": [0.762, 0.958], "reach": 0.115 },
+		{ "name": "Muire Mountain", "at": [0.443, 0.72], "reach": 0.066 },
+		{ "name": "East Range", "at": [0.612, 0.648], "reach": 0.085 },
+		{ "name": "Wild Islands", "at": [0.312, 0.898], "reach": 0.075 }
+	],
+	"lean": 0.55,
+	"caveLay": { "lean": 0.5, "reach": [0.085, 0.058, 0.058, 0.075] },
+
+	"wrong": [
+		{ "at": [0.2, 0.935], "reach": 0.05 },
+		{ "at": [0.405, 0.925], "reach": 0.04 },
+		{ "at": [0.815, 0.9], "reach": 0.026 },
+		{ "at": [0.398, 0.775], "reach": 0.024 },
+		{ "at": [0.662, 0.692], "reach": 0.024 }
+	],
+
+	"fires": [
+		{ "name": "Ironveil Mountains", "at": [0.705, 0.07], "reach": 0.03 },
+		{ "name": "Trolde Mountain", "at": [0.5715, 0.392], "reach": 0.024 }
+	],
+
+	"zharvessa": { "at": [0.64, 0.815], "cavern": 0.0225 },
+	"thorns": { "at": [0.372, 0.655], "cavern": 0.0105 },
+	"orutal": { "at": [0.1466, 0.2438], "cavern": 0.0062 },
+
+	"entrance": { "at": [0.758, 0.939] },
+	"fort": { "at": [0.742, 0.906] },
+	"musterFall": { "at": [0.764, 0.93] },
+	"workedOut": 0.012,
+
+	"rivers": 9,
+
+	"forgeFort": { "at": [0.5535, 0.4035], "cavern": 0.0058 },
+	"temple": { "at": [0.312, 0.898], "size": 0.02, "show": 1 },
+
+	"ways": [
+		{ "name": "The Oath Gate", "at": [0.437, 0.7285], "size": 2 },
+		{ "name": "The Bitter Wells", "at": [0.622, 0.633] },
+		{ "name": "The Conch Caves", "at": [0.984, 0.4963] },
+		{ "name": "The Shut Hold", "at": [0.7035, 0.935] },
+		{ "name": "Lirama's Forgotten Sanctuary", "at": [0.166, 0.291] },
+		{ "name": "Merida, the Lowworks", "at": [0.168, 0.243], "size": 2 }
+	],
+	"openings": 72,
+
+	"drownedRoad": [
+		[0.845, 0.37],
+		[0.822, 0.432],
+		[0.786, 0.492],
+		[0.758, 0.556],
+		[0.722, 0.628]
+	]
+}
