@@ -32,6 +32,7 @@
 	import { FogBrush } from '#lib/client/tools/fog-brush.svelte.ts';
 	import { InHand, type Holding } from '#lib/client/tools/in-hand.svelte.ts';
 	import { caughtIn } from '#lib/client/tools/marquee.ts';
+	import type { RegionShape } from '#lib/client/tools/outline.ts';
 	import { Pen } from '#lib/client/tools/pen.svelte.ts';
 	import { Pointing } from '#lib/client/tools/pointing.svelte.ts';
 	import { RegionShaper } from '#lib/client/tools/regions.svelte.ts';
@@ -151,6 +152,11 @@
 			| 'template'
 			| 'reveal'
 			| 'cover';
+		/**
+		 * How `draw` outlines a region: a corner at each click, or a box or a
+		 * circle dragged out.
+		 */
+		regionShape?: RegionShape;
 			/**
 			 * What `reveal` and `cover` do it with: a brush swept over the map,
 			 * `round` or `square`.
@@ -248,6 +254,7 @@
 		aligned = null,
 		passive = false,
 		tool,
+		regionShape = 'corners',
 		fogShape = 'round',
 		fogSize = $bindable(FOG_BRUSH.start),
 		ink,
@@ -371,6 +378,7 @@
 	});
 	/** The outline of a region: the one being drawn, and the one being reshaped. */
 	const outlines = new RegionShaper(board, {
+		shape: () => regionShape,
 		ondrawn: (points) => {
 			cursor = null;
 			ondrawn(points);
@@ -661,6 +669,12 @@
 		}
 	});
 
+	// A region half drawn one way is not carried over into another.
+	$effect(() => {
+		void regionShape;
+		outlines.clear();
+	});
+
 	// ------------------------------------------------------------ selecting
 
 	/** A box was dragged: whatever it touches is selected, or with `add`, selected as well. */
@@ -916,6 +930,7 @@
 			brush.sweep = null;
 			aligning = null;
 			pointer.at = null;
+			outlines.dragged = null;
 			const mid = stage.midpoint(pointers);
 			gesture = {
 				type: 'pinch',
@@ -970,6 +985,13 @@
 
 		if (tool === 'template') {
 			gesture = pen.pressTemplate(e);
+			return;
+		}
+
+		// A region drawn as a box or a circle is dragged out. One drawn by its
+		// corners is clicked, and a press that drags still moves the map.
+		if (tool === 'draw' && regionShape !== 'corners') {
+			gesture = outlines.pressShape(e);
 			return;
 		}
 
@@ -1095,6 +1117,8 @@
 			pen.dragSketch(e);
 		} else if (g?.type === 'template') {
 			pen.dragTemplate(e);
+		} else if (g?.type === 'outline') {
+			outlines.dragShape(e);
 		} else if (g?.type === 'marquee' && marquee) {
 			marquee = [marquee[0], toMap(e.clientX, e.clientY)];
 		} else if (g?.type === 'sweep') {
@@ -1135,6 +1159,7 @@
 		if (g?.type === 'measure') ruler.lift(g, e, completed);
 		if (g?.type === 'template') pen.liftTemplate(completed);
 		if (g?.type === 'sketch') pen.liftSketch(completed);
+		if (g?.type === 'outline') outlines.liftShape(completed);
 		if (g?.type === 'marquee') {
 			const box = marquee;
 			marquee = null;
@@ -1513,6 +1538,7 @@
 				{tool}
 				{fresh}
 				{draft}
+				outline={outlines.outline}
 				{cursor}
 				{view}
 				{W}
@@ -1631,6 +1657,7 @@
 		{tool}
 		{battle}
 		{shape}
+		{regionShape}
 		{frame}
 		{view}
 		{W}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { KEY, PEN_KEYS, SHEET, ariaKey, chord, keyLabel } from './keys.ts';
+import { KEY, PEN_KEYS, REGION_KEYS, SHEET, ariaKey, chord, keyLabel } from './keys.ts';
 
 describe('chord', () => {
 	test('a letter is its capital, whatever Shift and Caps Lock say', () => {
@@ -85,6 +85,6 @@ describe('the table of keys', () => {
 		for (const [key, names] of owners) {
 			if (names.length > 1) expect(names.sort()).toEqual(SHARED[key]?.sort());
 		}
-		for (const key of PEN_KEYS) expect(owners.has(key)).toBe(false);
+		for (const key of [...PEN_KEYS, ...REGION_KEYS]) expect(owners.has(key)).toBe(false);
 	});
 });

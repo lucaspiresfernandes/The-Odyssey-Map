@@ -3,6 +3,7 @@
 // the last one away.
 
 import type { Marker, MarkerKind, Rect, TemplateKind } from '#lib/shared/types.ts';
+import type { RegionShape } from './tools/outline.ts';
 
 /**
  * What is in hand on a battle map. `pan` is the hand itself: it selects
@@ -70,6 +71,11 @@ export class Toolbelt {
 	placing = $state<Placing | null>(null);
 	/** The outline of a region is being drawn. */
 	drawing = $state(false);
+	/**
+	 * How it is drawn: a corner at each click, or a box or a circle dragged
+	 * out. The GM's choice stays for the next region.
+	 */
+	regionShape = $state<RegionShape>('corners');
 	/** The ruler is out on a world map. */
 	measuring = $state(false);
 	/** The pointing tool is in hand on a world map: held down, the pointer shows to the table. */

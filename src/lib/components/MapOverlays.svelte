@@ -21,6 +21,7 @@
 	import type { Carry } from '#lib/client/tools/carry.svelte.ts';
 	import type { FogBrush } from '#lib/client/tools/fog-brush.svelte.ts';
 	import { PIN_HEIGHT } from '#lib/client/tools/marquee.ts';
+	import type { RegionShape } from '#lib/client/tools/outline.ts';
 	import type { Pen } from '#lib/client/tools/pen.svelte.ts';
 	import type { RegionShaper } from '#lib/client/tools/regions.svelte.ts';
 	import type { RulerTool } from '#lib/client/tools/ruler.svelte.ts';
@@ -53,6 +54,8 @@
 		canShape: boolean;
 		passive: boolean;
 		tool: string;
+		/** How a region is being drawn. */
+		regionShape: RegionShape;
 		battle: boolean;
 		/** Which template the pen lays down. */
 		shape: TemplateKind;
@@ -120,6 +123,7 @@
 		canShape,
 		passive,
 		tool,
+		regionShape,
 		battle,
 		shape,
 		frame,
@@ -416,6 +420,7 @@
 	<ToolHints
 		{tool}
 		corners={draft.length}
+		{regionShape}
 		{routing}
 		{battle}
 		{shape}

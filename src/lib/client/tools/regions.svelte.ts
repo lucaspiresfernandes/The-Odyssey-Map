@@ -1,11 +1,15 @@
 // The GM's two ways with the outline of a region: drawing a new one, a
-// corner at a click, and reshaping the one that is selected by its corners.
+// corner at a click or as a box or a circle dragged out, and reshaping the
+// one that is selected by its corners.
 
 import { clamped, inside } from '#lib/client/stage.svelte.ts';
 import type { Point, Region } from '#lib/shared/types.ts';
 import type { Board, GestureOf } from './board.ts';
+import { boxOutline, circleOutline, type RegionShape } from './outline.ts';
 
 interface Hooks {
+	/** How a new region is being drawn. */
+	shape(): RegionShape;
 	/** A region was drawn: these are its corners. */
 	ondrawn(points: Point[]): void;
 	/** A region was reshaped. Resolves to whether the server took it. */
@@ -15,6 +19,20 @@ interface Hooks {
 export class RegionShaper {
 	/** The corners of the region being drawn, in the order they were clicked. */
 	draft = $state<Point[]>([]);
+	/**
+	 * A box or a circle being dragged out: where the press began, where the
+	 * pointer is now, and whether Shift is held to keep a box square.
+	 */
+	dragged = $state.raw<{ from: Point; to: Point; even: boolean } | null>(null);
+	/** The corners of that shape, as the region would be given them. */
+	readonly outline = $derived.by((): Point[] | null => {
+		const d = this.dragged;
+		if (!d) return null;
+		const { W, H } = this.#board;
+		return this.#hooks.shape() === 'circle'
+			? circleOutline(d.from, d.to, W, H)
+			: boxOutline(d.from, d.to, W, H, d.even);
+	});
 	/** A region's corners while they are being changed, before the server confirms. */
 	reshape = $state<{ id: string; points: Point[] } | null>(null);
 
@@ -74,6 +92,37 @@ export class RegionShaper {
 	/** The outline being drawn is given up. */
 	clear() {
 		this.draft = [];
+		this.dragged = null;
+	}
+
+	/** A press with the box or the circle in hand: the shape is dragged out from here. */
+	pressShape(e: PointerEvent): GestureOf<'outline'> {
+		const { stage } = this.#board;
+		const at = clamped(stage.toMap(e.clientX, e.clientY));
+		this.dragged = { from: at, to: at, even: e.shiftKey };
+		stage.capture(e.pointerId);
+		return { type: 'outline' };
+	}
+
+	dragShape(e: PointerEvent) {
+		if (!this.dragged) return;
+		const to = this.#board.stage.toMap(e.clientX, e.clientY);
+		this.dragged = { from: this.dragged.from, to, even: e.shiftKey };
+	}
+
+	/** The shape is let go: its corners go to whoever names the region. */
+	liftShape(completed: boolean) {
+		const points = this.outline;
+		this.dragged = null;
+		if (!completed || !points || points.length < 3) return;
+		// One too small to have been meant is a click, and makes nothing.
+		const { stage, W, H } = this.#board;
+		const xs = points.map(([x]) => x);
+		const ys = points.map(([, y]) => y);
+		const wide = (Math.max(...xs) - Math.min(...xs)) * W * stage.view.k;
+		const tall = (Math.max(...ys) - Math.min(...ys)) * H * stage.view.k;
+		if (wide < 8 || tall < 8) return;
+		this.#hooks.ondrawn(points);
 	}
 
 	// --------------------------------------------------- reshaping a region

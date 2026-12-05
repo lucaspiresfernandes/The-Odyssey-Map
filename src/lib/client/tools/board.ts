@@ -117,6 +117,8 @@ export type Gesture =
 	| { type: 'sketch' }
 	/** The area of a spell, dragged out from where the press began. */
 	| { type: 'template' }
+	/** The outline of a region, dragged out as a box or a circle from where the press began. */
+	| { type: 'outline' }
 	/** `add` keeps what was already selected. */
 	| { type: 'marquee'; add: boolean }
 	/** The brush, swept over the fog of war to clear it there or to put it back. */

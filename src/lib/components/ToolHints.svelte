@@ -3,12 +3,15 @@
 	// line, and the keys that go with it.
 
 	import { KEY, keyLabel } from '#lib/client/keys.ts';
+	import type { RegionShape } from '#lib/client/tools/outline.ts';
 	import type { TemplateKind } from '#lib/shared/types.ts';
 
 	interface Props {
 		tool: string;
 		/** How many corners the region being drawn has so far. */
 		corners: number;
+		/** How that region is being drawn. */
+		regionShape: RegionShape;
 		/** The ruler is being laid a click at a time. */
 		routing: boolean;
 		battle: boolean;
@@ -20,7 +23,7 @@
 		writing: boolean;
 	}
 
-	let { tool, corners, routing, battle, shape, fogOn, writing }: Props = $props();
+	let { tool, corners, regionShape, routing, battle, shape, fogOn, writing }: Props = $props();
 
 	// On a narrow screen it leaves the corner to the zoom buttons, and may wrap.
 	const hint =
@@ -29,7 +32,17 @@
 	const keys = 'ml-1.5 text-muted touch:hidden';
 </script>
 
-{#if tool === 'draw'}
+{#if tool === 'draw' && regionShape === 'box'}
+	<p class={hint}>
+		Drag from one corner of the region to the other.
+		<span class={keys}>Shift keeps it square · Esc cancels</span>
+	</p>
+{:else if tool === 'draw' && regionShape === 'circle'}
+	<p class={hint}>
+		Drag out from the middle of the region.
+		<span class={keys}>Esc cancels</span>
+	</p>
+{:else if tool === 'draw'}
 	<p class={hint}>
 		{#if corners < 3}
 			<span class="touch:hidden">Click to mark the corners of the region.</span>

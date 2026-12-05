@@ -1,14 +1,29 @@
-<script lang="ts">
+<script lang="ts" module>
 	// The bar under a world map: the filter, with a note for a player, and for
 	// the GM a world marker and a region. While a marker is being put down or a
-	// region drawn, all there is to do here is to give it up.
+	// region drawn, all there is to do here is to give it up, and for a region,
+	// to say how it is drawn.
 
-	import { KEY } from '#lib/client/keys.ts';
-	import ToolButton from './ToolButton.svelte';
+	import { KEY, REGION_KEYS } from '#lib/client/keys.ts';
+	import type { RegionShape } from '#lib/client/tools/outline.ts';
+	import ToolButton, { type ToolIcon } from './ToolButton.svelte';
 
+	/** The ways a region is drawn, in the order the bar and their keys have them. */
+	export const REGION_SHAPES: { shape: RegionShape; icon: ToolIcon; label: string; hint: string }[] =
+		[
+			{ shape: 'corners', icon: 'region', label: 'Corner by corner', hint: 'A click for each' },
+			{ shape: 'box', icon: 'box', label: 'A box', hint: 'Dragged out · Shift keeps it square' },
+			{ shape: 'circle', icon: 'circle', label: 'A circle', hint: 'Dragged out from its middle' }
+		];
+</script>
+
+<script lang="ts">
 	interface Props {
 		/** A marker is being put down, or a region drawn. */
 		busy: boolean;
+		/** It is a region, and this is how it is being drawn. */
+		drawing: boolean;
+		regionShape: RegionShape;
 		putAway: () => void;
 		isGm: boolean;
 		onnote: () => void;
@@ -23,6 +38,8 @@
 
 	let {
 		busy,
+		drawing,
+		regionShape = $bindable(),
 		putAway,
 		isGm,
 		onnote,
@@ -44,8 +61,22 @@
 >
 	{#if busy}
 		<!-- A marker being put down or a region being drawn: all there
-		     is to do here is to give it up. The ruler, the pointing tool
-		     and the fog are in the corner, and leave the bar as it is. -->
+		     is to do here is to give it up, and for a region, to say how
+		     it is drawn. The ruler, the pointing tool and the fog are in
+		     the corner, and leave the bar as it is. -->
+		{#if drawing}
+			{#each REGION_SHAPES as each, i (each.shape)}
+				<ToolButton
+					icon={each.icon}
+					label={each.label}
+					hint={each.hint}
+					shortcut={REGION_KEYS[i]}
+					active={regionShape === each.shape}
+					onclick={() => (regionShape = each.shape)}
+				/>
+			{/each}
+			<span class="w-px self-stretch bg-line"></span>
+		{/if}
 		<button class="btn" onclick={putAway}>Cancel</button>
 	{:else}
 		<!-- The tools for the map: icons, each with a tooltip that names

@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The lines drawn over a map: the outlines of its regions, the one being
-	// drawn, the corners the selected one is reshaped by, the rulers, and the
+	// drawn or dragged out, the corners the selected one is reshaped by, the rulers, and the
 	// boxes dragged to line the grid up or to select with.
 
 	import type { Ruler, View } from '#lib/client/mapview.ts';
@@ -17,6 +17,8 @@
 		fresh: string[];
 		/** The corners of the region being drawn. */
 		draft: Point[];
+		/** The corners of the one being dragged out as a box or a circle. */
+		outline: Point[] | null;
 		/** Where the mouse is, for the edge of that region that is still to be laid. */
 		cursor: Point | null;
 		view: View;
@@ -41,6 +43,7 @@
 		tool,
 		fresh,
 		draft,
+		outline,
 		cursor,
 		view,
 		W,
@@ -131,6 +134,10 @@
 				r={(i === 0 ? 7 : 4) / view.k}
 			/>
 		{/each}
+	{/if}
+
+	{#if outline}
+		<polygon class="fill-accent/15 stroke-accent stroke-2 stroke-steady" points={svgPoints(outline)} />
 	{/if}
 
 	<!-- The selected region's corners, for the GM to reshape it by: drag one

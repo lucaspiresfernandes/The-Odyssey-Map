@@ -2,7 +2,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { inviteAddress, rememberedHost } from '#lib/client/invite.ts';
-	import { KEY, PEN_KEYS, chord, isTyping, usesEnter } from '#lib/client/keys.ts';
+	import { KEY, PEN_KEYS, REGION_KEYS, chord, isTyping, usesEnter } from '#lib/client/keys.ts';
 	import { untrack } from 'svelte';
 	import { DISPLAY_GLINT, Discoveries } from '#lib/client/discoveries.svelte.ts';
 	import { getLive } from '#lib/client/live.svelte.ts';
@@ -47,7 +47,7 @@
 	import type { ToolIcon } from '#lib/components/ToolButton.svelte';
 	import TableCorner from '#lib/components/TableCorner.svelte';
 	import TableDock from '#lib/components/TableDock.svelte';
-	import WorldBar from '#lib/components/WorldBar.svelte';
+	import WorldBar, { REGION_SHAPES } from '#lib/components/WorldBar.svelte';
 	import WorldTools from '#lib/components/WorldTools.svelte';
 	import VisibilityDialog from '#lib/components/VisibilityDialog.svelte';
 	import { gridFromBox, milesCount } from '#lib/shared/grid.ts';
@@ -1374,6 +1374,9 @@
 				return placing || drawing ? null : () => (filterOpen = !filterOpen);
 		}
 		if (!isGm) return null;
+		// With a region being drawn: how it is drawn.
+		const drawn = drawing ? REGION_SHAPES[REGION_KEYS.indexOf(key)] : null;
+		if (drawn) return () => (belt.regionShape = drawn.shape);
 		switch (key) {
 			case KEY.marker:
 				return () => startPlacing({ create: 'world' });
@@ -1501,6 +1504,7 @@
 				aligned={alignBox}
 				passive={display}
 				{tool}
+				regionShape={belt.regionShape}
 				{fogShape}
 				bind:fogSize
 				{ink}
@@ -1711,6 +1715,8 @@
 				{/if}
 				<WorldBar
 					busy={!!placing || drawing}
+					{drawing}
+					bind:regionShape={belt.regionShape}
 					{putAway}
 					{isGm}
 					onnote={() => startPlacing({ create: 'player' })}

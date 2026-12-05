@@ -97,6 +97,9 @@ export const KEY = {
 /** The keys that choose what the pen draws, in the order its palette has them. */
 export const PEN_KEYS = ['1', '2', '3', '4', '5', '6'];
 
+/** The keys that choose how a region is drawn, in the order the bar has them. */
+export const REGION_KEYS = ['1', '2', '3'];
+
 /** What of a key press tells one from another. A KeyboardEvent is one of these. */
 export interface Press {
 	key: string;
@@ -293,7 +296,12 @@ export const SHEET: SheetSection[] = [
 			{ keys: [KEY.note], does: 'Add a note', player: true },
 			{ keys: [KEY.filter], does: 'Filter markers and regions' },
 			{ keys: [KEY.marker], does: 'Add a world marker', gm: true },
-			{ keys: [KEY.region], does: 'Draw a region', gm: true }
+			{ keys: [KEY.region], does: 'Draw a region', gm: true },
+			{
+				keys: ['1 to 3'],
+				does: 'Drawing a region: corner by corner, a box, a circle',
+				gm: true
+			}
 		]
 	},
 	{
