@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Point } from '#lib/shared/types.ts';
-import { CIRCLE_CORNERS, boxOutline, circleOutline } from './outline.ts';
+import { CIRCLE_CORNERS, boxOutline, circleOutline, movedOutline } from './outline.ts';
 
 // A map twice as wide as it is tall.
 const W = 2000;
@@ -32,6 +32,44 @@ describe('a region dragged out as a box', () => {
 		const [a, , c] = boxOutline([0.5, 0.8], [0.9, 0.9], W, H, true).map(px);
 		expect(c[1]).toBeCloseTo(H);
 		expect(c[0] - a[0]).toBeCloseTo(200);
+	});
+});
+
+describe('a region moved to another spot', () => {
+	// A triangle, 0.2 wide and 0.2 tall, with the middle of its box at 0.3, 0.3.
+	const triangle: Point[] = [
+		[0.2, 0.2],
+		[0.4, 0.2],
+		[0.3, 0.4]
+	];
+
+	test('has the middle of its box where it was put, and the shape it had', () => {
+		const moved = movedOutline(triangle, [0.6, 0.7]);
+		const want = [
+			[0.5, 0.6],
+			[0.7, 0.6],
+			[0.6, 0.8]
+		];
+		moved.forEach(([x, y], i) => {
+			expect(x).toBeCloseTo(want[i][0]);
+			expect(y).toBeCloseTo(want[i][1]);
+		});
+	});
+
+	test('stays whole on the map when it is put by the edge', () => {
+		const moved = movedOutline(triangle, [0.98, -0.5]);
+		const xs = moved.map(([x]) => x);
+		const ys = moved.map(([, y]) => y);
+		expect(Math.max(...xs)).toBe(1);
+		expect(Math.min(...ys)).toBe(0);
+		// As wide and as tall as it was.
+		expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(0.2);
+		expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(0.2);
+	});
+
+	test('one as big as the map has nowhere to go', () => {
+		const whole = boxOutline([0, 0], [1, 1], W, H);
+		expect(movedOutline(whole, [0.2, 0.9])).toEqual(whole);
 	});
 });
 

@@ -17,7 +17,7 @@
 		fresh: string[];
 		/** The corners of the region being drawn. */
 		draft: Point[];
-		/** The corners of the one being dragged out as a box or a circle. */
+		/** The corners of the one being dragged out as a box or a circle, or of one being moved. */
 		outline: Point[] | null;
 		/** Where the mouse is, for the edge of that region that is still to be laid. */
 		cursor: Point | null;

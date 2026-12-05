@@ -1,7 +1,8 @@
 // The outlines a region is given when it is dragged out instead of laid a
 // corner at a time: a box, from one corner to the other, and a circle, from
 // its middle out. Either is kept as corners like any other region, so it
-// is reshaped by them afterwards.
+// is reshaped by them afterwards. And the outline a region has once it is
+// moved to another spot of the map.
 
 import type { Point } from '#lib/shared/types.ts';
 
@@ -38,6 +39,21 @@ export function boxOutline(a: Point, b: Point, W: number, H: number, even = fals
 		[bx, by],
 		[ax, by]
 	];
+}
+
+/**
+ * An outline picked up and put down somewhere else: the same corners, with
+ * the middle of the box around them at `middle`, or as near to it as keeps
+ * the whole of it on the map. It is neither turned nor resized.
+ */
+export function movedOutline(points: Point[], middle: Point): Point[] {
+	const xs = points.map(([x]) => x);
+	const ys = points.map(([, y]) => y);
+	const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+	const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+	const dx = Math.min(1 - x1, Math.max(-x0, middle[0] - (x0 + x1) / 2));
+	const dy = Math.min(1 - y1, Math.max(-y0, middle[1] - (y0 + y1) / 2));
+	return points.map(([x, y]) => [onMap(x + dx), onMap(y + dy)]);
 }
 
 /**

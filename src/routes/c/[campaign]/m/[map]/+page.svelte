@@ -16,6 +16,7 @@
 		partyMissing,
 		tokenFromDock
 	} from '#lib/client/tools/dock.ts';
+	import { movedOutline } from '#lib/client/tools/outline.ts';
 	import { UndoStack, type Step } from '#lib/client/undo.ts';
 	import AlignBar from '#lib/components/AlignBar.svelte';
 	import BattleTools, {
@@ -643,8 +644,21 @@
 		const target = placing;
 		belt.placing = null;
 		if (!target) return;
-		if ('move' in target) run({ t: 'marker.update', id: target.move.id, changes: { x, y } });
+		if ('region' in target) moveRegion(target.region.id, [x, y]);
+		else if ('move' in target) run({ t: 'marker.update', id: target.move.id, changes: { x, y } });
 		else form = { mode: 'create', kind: target.create, x, y };
+	}
+
+	/**
+	 * Puts a region down with its middle here, or as near as keeps it on the
+	 * map: the outline it had, somewhere else. It stays the one selected, to
+	 * be moved again or reshaped.
+	 */
+	function moveRegion(id: string, to: Point) {
+		const region = world.regions.find((each) => each.id === id);
+		if (!region) return;
+		selectedRegionId = id;
+		run({ t: 'region.update', id, points: movedOutline(region.points, to) });
 	}
 
 	async function saveMarker(
@@ -1399,6 +1413,8 @@
 			case KEY.rename:
 			case KEY.renameToo:
 				return () => renameRegion(region);
+			case KEY.move:
+				return () => startPlacing({ region });
 			case KEY.remove:
 			case 'Backspace':
 				// It asks first: there is no undo for this one.
@@ -1446,6 +1462,7 @@
 		ontoggle={closeRegion}
 		onshare={shareRegion}
 		onrename={renameRegion}
+		onmove={(region) => startPlacing({ region })}
 		ondelete={(region) => (deleting = region)}
 	/>
 {/snippet}
@@ -1505,6 +1522,7 @@
 				passive={display}
 				{tool}
 				regionShape={belt.regionShape}
+				moving={placing && 'region' in placing ? placing.region : null}
 				{fogShape}
 				bind:fogSize
 				{ink}

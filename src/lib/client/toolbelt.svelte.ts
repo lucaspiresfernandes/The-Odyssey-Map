@@ -2,7 +2,7 @@
 // A world map and a battle map each have their own, and taking one up puts
 // the last one away.
 
-import type { Marker, MarkerKind, Rect, TemplateKind } from '#lib/shared/types.ts';
+import type { Marker, MarkerKind, Rect, Region, TemplateKind } from '#lib/shared/types.ts';
 import type { RegionShape } from './tools/outline.ts';
 
 /**
@@ -27,8 +27,11 @@ export type BattleTool =
 /** What the pen draws: a line freehand, a shape dragged out, or text. */
 export type PenKind = 'line' | TemplateKind | 'text';
 
-/** A marker waiting for a click on the map: a new one to put down, or one to move. */
-export type Placing = { create: MarkerKind } | { move: Marker };
+/**
+ * What is waiting for a click on the map: a new marker to put down, a
+ * marker to move, or a region to move, outline and all.
+ */
+export type Placing = { create: MarkerKind } | { move: Marker } | { region: Region };
 
 /** The tool as the map canvas knows it. To the map, the pen is three tools. */
 export type MapTool =
@@ -67,7 +70,7 @@ interface Table {
 }
 
 export class Toolbelt {
-	/** A marker is waiting for the click that puts it on a world map. */
+	/** A marker, or a region being moved, is waiting for the click that puts it on a world map. */
 	placing = $state<Placing | null>(null);
 	/** The outline of a region is being drawn. */
 	drawing = $state(false);
@@ -152,7 +155,7 @@ export class Toolbelt {
 
 	// ------------------------------------------------------------ world maps
 
-	/** A marker is to be put down, or moved: the next click on the map says where. */
+	/** A marker is to be put down, or it or a region moved: the next click on the map says where. */
 	startPlacing = (next: Placing) => {
 		this.putAway();
 		this.#table.letGo();

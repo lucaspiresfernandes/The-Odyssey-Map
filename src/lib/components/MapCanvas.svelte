@@ -32,7 +32,7 @@
 	import { FogBrush } from '#lib/client/tools/fog-brush.svelte.ts';
 	import { InHand, type Holding } from '#lib/client/tools/in-hand.svelte.ts';
 	import { caughtIn } from '#lib/client/tools/marquee.ts';
-	import type { RegionShape } from '#lib/client/tools/outline.ts';
+	import { movedOutline, type RegionShape } from '#lib/client/tools/outline.ts';
 	import { Pen } from '#lib/client/tools/pen.svelte.ts';
 	import { Pointing } from '#lib/client/tools/pointing.svelte.ts';
 	import { RegionShaper } from '#lib/client/tools/regions.svelte.ts';
@@ -157,6 +157,11 @@
 		 * circle dragged out.
 		 */
 		regionShape?: RegionShape;
+		/**
+		 * The region `place` is waiting to put down somewhere else. Its outline
+		 * follows the mouse until the click that says where.
+		 */
+		moving?: Region | null;
 			/**
 			 * What `reveal` and `cover` do it with: a brush swept over the map,
 			 * `round` or `square`.
@@ -255,6 +260,7 @@
 		passive = false,
 		tool,
 		regionShape = 'corners',
+		moving = null,
 		fogShape = 'round',
 		fogSize = $bindable(FOG_BRUSH.start),
 		ink,
@@ -424,6 +430,8 @@
 	const measure = $derived(ruler.measure);
 	const routing = $derived(ruler.routing);
 	const draft = $derived(outlines.draft);
+	/** The outline of the region being moved, where it would go if the mouse clicked now. */
+	const moved = $derived(moving && cursor ? movedOutline(moving.points, cursor) : null);
 	const writing = $derived(pen.writing);
 	const casted = $derived(pen.casted);
 
@@ -665,7 +673,10 @@
 		if (tool !== 'point') pointer.at = null;
 		if (tool !== 'draw') {
 			outlines.clear();
-			cursor = null;
+			// A region picked up to be moved is under the mouse at once, when
+			// the mouse is over the map.
+			const held = tool === 'place' && moving ? mouse : null;
+			cursor = held && untrack(() => toMap(held.x, held.y));
 		}
 	});
 
@@ -839,6 +850,8 @@
 	const pointers = new Map<number, { x: number; y: number }>();
 	/** What the press that is under way has turned into. */
 	let gesture: Gesture | null = null;
+	/** Where the mouse is over the map, on the screen. */
+	let mouse: { x: number; y: number } | null = null;
 	let lastTap = {
 		at: 0,
 		x: 0,
@@ -854,6 +867,7 @@
 	 */
 	function trackHover(e: PointerEvent) {
 		if (e.pointerType !== 'mouse') return;
+		mouse = { x: e.clientX, y: e.clientY };
 		const target = e.target as Element;
 		const markerId = target.closest<HTMLElement>('[data-marker-id]')?.dataset.markerId ?? null;
 		hoveredMarkerId = markerId;
@@ -864,6 +878,7 @@
 
 	function clearHover() {
 		cursor = null;
+		mouse = null;
 		hoveredMarkerId = null;
 		hoveredRegionId = null;
 	}
@@ -1060,8 +1075,8 @@
 	}
 
 	function onpointermove(e: PointerEvent) {
-		// The outline being drawn and the ring of the fog's brush follow the mouse.
-		if ((tool === 'draw' || brushing) && e.pointerType === 'mouse') {
+		// The outline being drawn or moved and the ring of the fog's brush follow the mouse.
+		if ((tool === 'draw' || brushing || moving) && e.pointerType === 'mouse') {
 			cursor = toMap(e.clientX, e.clientY);
 		}
 		// The end of a ruler being laid follows the mouse between clicks.
@@ -1538,7 +1553,7 @@
 				{tool}
 				{fresh}
 				{draft}
-				outline={outlines.outline}
+				outline={outlines.outline ?? moved}
 				{cursor}
 				{view}
 				{W}
