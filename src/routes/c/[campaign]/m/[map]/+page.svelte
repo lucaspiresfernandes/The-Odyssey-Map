@@ -588,10 +588,12 @@
 			const marker = wanted;
 			wanted = null;
 			if (marker) pinMarker(marker);
-			// Or for a token or a text: once the map has arrived on the screen,
-			// so that going to it doesn't cut the arrival short.
+			// Or for a token or a text. The map goes to what was looked for once
+			// it has arrived on the screen, so that going there doesn't cut the
+			// arrival short.
 			const piece = wantedPiece;
 			wantedPiece = null;
+			if (marker) setTimeout(() => showMarker(marker), 500);
 			if (piece) setTimeout(() => showPiece(piece), 500);
 		});
 	});
@@ -695,6 +697,12 @@
 		selectedMarkerId = id;
 	}
 
+	/** Brings a marker of this map to the middle of the screen: what the finder was asked for. */
+	function showMarker(id: string) {
+		const marker = world.markers.find((each) => each.id === id);
+		if (marker) canvas?.centreOn([marker.x, marker.y]);
+	}
+
 	/**
 	 * Brings a token or a text of this battle map to the middle of the
 	 * screen, selected: what the finder was asked for.
@@ -718,7 +726,10 @@
 		const marker = entry.kind === 'marker' ? entry.id : null;
 		const piece = entry.kind === 'token' || entry.kind === 'text' ? entry.id : null;
 		if (entry.mapId === world.map.id) {
-			if (marker) pinMarker(marker);
+			if (marker) {
+				pinMarker(marker);
+				showMarker(marker);
+			}
 			if (piece) showPiece(piece);
 			return;
 		}

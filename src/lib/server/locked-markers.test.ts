@@ -173,13 +173,25 @@ describe('a locked marker', () => {
 		expect(refusal(() => perform(db, gm, { t: 'marker.update', id: note.id, changes: { locked: true } }))).toBe('invalid');
 	});
 
-	test('the finder knows a player’s question mark by nothing but that', () => {
-		place({ locked: true });
-		const found = (who: Actor) =>
-			findable(db, gm.campaignId, viewerOf(who)).filter((entry) => entry.kind === 'marker');
+	test('the finder has it for the GM, and not for the players until it is unlocked', () => {
+		const id = (place({ locked: true }).after as Marker).id;
+		const found = (who: Actor | 'player') =>
+			findable(db, gm.campaignId, who === 'player' ? 'player' : viewerOf(who)).filter(
+				(entry) => entry.kind === 'marker'
+			);
 		expect(found(gm)).toMatchObject([{ name: 'The Dragon Hoard', type: 'treasure' }]);
-		expect(found(mira)).toMatchObject([{ name: LOCKED_TITLE, type: 'locked' }]);
-		keepsTheSecret(found(mira));
+		expect(found(mira)).toEqual([]);
+		expect(found('player')).toEqual([]);
+
+		perform(db, gm, { t: 'marker.update', id, changes: { locked: false } });
+		expect(found(mira)).toMatchObject([{ name: 'The Dragon Hoard', type: 'treasure' }]);
+	});
+
+	test('a secret shared with a player is still not theirs to find while it is locked', () => {
+		place({ locked: true, hidden: true, seenBy: [mira.userId] });
+		const found = findable(db, gm.campaignId, viewerOf(mira));
+		expect(found.filter((entry) => entry.kind === 'marker')).toEqual([]);
+		keepsTheSecret(found);
 	});
 
 	test('its picture is kept from the players as well', () => {
