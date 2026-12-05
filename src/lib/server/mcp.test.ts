@@ -146,7 +146,7 @@ describe('the protocol', () => {
 		expect(result).toMatchObject({
 			protocolVersion: '2025-03-26',
 			capabilities: { tools: {} },
-			serverInfo: { name: 'the-odyssey-map' }
+			serverInfo: { name: 'wayfinder' }
 		});
 		expect((result as { instructions: string }).instructions).toContain('The Sunless Reach');
 	});

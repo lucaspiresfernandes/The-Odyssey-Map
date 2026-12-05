@@ -1,4 +1,4 @@
-// The live half of The Odyssey Map: a small Bun WebSocket server that runs
+// The live half of Wayfinder: a small Bun WebSocket server that runs
 // beside the SvelteKit app.
 //
 // It is a bridge and keeps no data: it never opens the database. The app is

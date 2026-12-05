@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "the-odyssey-map",
+      "name": "wayfinder",
       "dependencies": {
         "@dicebear/core": "^10.7.0",
         "@dicebear/styles": "^10.6.0",

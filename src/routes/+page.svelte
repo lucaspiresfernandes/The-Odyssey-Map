@@ -93,7 +93,7 @@
 
 <main class="mx-auto grid max-w-130 gap-7 px-5 pt-[12vh] pb-10">
 	<header class="grid gap-1.5 text-center">
-		<h1 class="text-[40px] tracking-[0.01em]">The Odyssey Map</h1>
+		<h1 class="text-[40px] tracking-[0.01em]">Wayfinder</h1>
 		<p class="text-muted">A living map you can zoom into forever.</p>
 	</header>
 

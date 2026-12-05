@@ -19,7 +19,7 @@ export const GET: RequestHandler = (event) => {
 	return new Response(stream, {
 		headers: {
 			'content-type': 'application/x-tar',
-			'content-disposition': `attachment; filename="${plain}-${day}.odyssey.tar"`,
+			'content-disposition': `attachment; filename="${plain}-${day}.wayfinder.tar"`,
 			'cache-control': 'no-store'
 		}
 	});

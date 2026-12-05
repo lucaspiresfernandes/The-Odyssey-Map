@@ -1414,7 +1414,7 @@
 	<title>
 		{world.map.name === data.campaign.name
 			? world.map.name
-			: `${world.map.name} · ${data.campaign.name}`} · The Odyssey Map
+			: `${world.map.name} · ${data.campaign.name}`} · Wayfinder
 	</title>
 </svelte:head>
 

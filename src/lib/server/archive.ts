@@ -75,7 +75,7 @@ const MANIFEST_BYTES = 64 * 1024 * 1024;
 /** A refusal that is safe to show to whoever is importing. */
 export class ImportError extends Error {}
 
-function refuse(reason = 'This file is not a campaign exported from The Odyssey Map.'): never {
+function refuse(reason = 'This file is not a campaign exported from Wayfinder.'): never {
 	throw new ImportError(reason);
 }
 
@@ -100,6 +100,7 @@ function manifestOf(db: Db, campaignId: string) {
 			return all;
 		};
 		return {
+			// The key keeps the app's old name, so files exported before the rename still import.
 			odyssey: VERSION,
 			exportedAt: Date.now(),
 			name: campaign.name,
@@ -303,7 +304,7 @@ export async function importCampaign(
 				if (manifest.odyssey !== VERSION) {
 					refuse(
 						typeof manifest.odyssey === 'number' && manifest.odyssey > VERSION
-							? 'This campaign was exported from a newer version of The Odyssey Map.'
+							? 'This campaign was exported from a newer version of Wayfinder.'
 							: undefined
 					);
 				}

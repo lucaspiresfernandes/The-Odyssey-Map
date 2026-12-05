@@ -248,7 +248,7 @@ async function answerOne(table: McpTable, message: unknown): Promise<McpAnswer |
 				// our newest, and the client says whether it can do with that.
 				protocolVersion: MCP_VERSIONS.includes(asked as string) ? asked : MCP_VERSIONS[0],
 				capabilities: { tools: {} },
-				serverInfo: { name: 'the-odyssey-map', title: 'The Odyssey Map', version: '1.0.0' },
+				serverInfo: { name: 'wayfinder', title: 'Wayfinder', version: '1.0.0' },
 				instructions: INSTRUCTIONS(table.campaign.name)
 			});
 		}

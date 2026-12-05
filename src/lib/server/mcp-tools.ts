@@ -50,7 +50,7 @@ import {
 /** What a client is told when it connects, and hands to its AI before anything else. */
 export const INSTRUCTIONS = (campaign: string) =>
 	[
-		`This is “${campaign}”, a campaign in The Odyssey Map: the shared map of a tabletop role-playing game. You are helping its game master (GM) shape the world. You act as the GM: you are shown what is hidden from the players, and what you change is on the screens of everyone at the table at once.`,
+		`This is “${campaign}”, a campaign in Wayfinder: the shared map of a tabletop role-playing game. You are helping its game master (GM) shape the world. You act as the GM: you are shown what is hidden from the players, and what you change is on the screens of everyone at the table at once.`,
 		'',
 		'How the world is laid out:',
 		'- A campaign is a tree of maps. A region is an outlined area on a map, and leads to a map of its own, one step further in. Drawing a region makes that map.',

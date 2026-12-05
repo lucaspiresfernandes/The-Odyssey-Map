@@ -52,7 +52,7 @@
 </script>
 
 <svelte:head>
-	<title>Join {data.campaignName} · The Odyssey Map</title>
+	<title>Join {data.campaignName} · Wayfinder</title>
 </svelte:head>
 
 <main class="mx-auto grid max-w-105 gap-2.5 px-5 pt-[16vh] pb-10 text-center">

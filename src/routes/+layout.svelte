@@ -8,7 +8,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<title>The Odyssey Map</title>
+	<title>Wayfinder</title>
 </svelte:head>
 
 {@render children()}

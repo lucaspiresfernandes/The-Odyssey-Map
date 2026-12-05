@@ -1,4 +1,4 @@
-# The Odyssey Map
+# Wayfinder
 
 A living map you can zoom into forever! A shared, real-time campaign map where every region
 is a doorway to a map of its own, every marker explains itself on hover, and anyone can
@@ -316,7 +316,7 @@ which some call an MCP server:
 - In Claude Code, which reaches a server on your own machine as well:
 
   ```bash
-  claude mcp add --transport http odyssey http://localhost:5173/mcp/<key>
+  claude mcp add --transport http wayfinder http://localhost:5173/mcp/<key>
   ```
 
 - Anything else that takes the address of an MCP server over HTTP takes this one. One

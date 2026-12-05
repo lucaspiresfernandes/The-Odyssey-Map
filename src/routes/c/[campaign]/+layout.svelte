@@ -6,7 +6,7 @@
 </script>
 
 <svelte:head>
-	<title>{data.campaign.name} · The Odyssey Map</title>
+	<title>{data.campaign.name} · Wayfinder</title>
 </svelte:head>
 
 <!-- A table display listens as a player does, so it is a connection of its own. -->
