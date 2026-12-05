@@ -48,7 +48,8 @@
 	}
 </script>
 
-<!-- Pins live in the scaled layer, so they follow the map for free. World
+<!-- Pins live in the scaled layer, so they follow the map for free, and
+     --pin gives them their size on screen (lib/client/pins.ts). World
      markers are teardrops in their type's colour (--c). Table notes look
      like paper tags, so the two can be told apart at a glance. -->
 {#each orderedMarkers as marker (marker.id)}
@@ -64,7 +65,7 @@
 	]}
 	<button
 		class={[
-			'group absolute origin-bottom -translate-x-1/2 -translate-y-full scale-(--inv) cursor-pointer text-[#12151c] [-webkit-tap-highlight-color:transparent] focus-visible:outline-none',
+			'group absolute origin-bottom -translate-x-1/2 -translate-y-full scale-(--pin) cursor-pointer text-[#12151c] [-webkit-tap-highlight-color:transparent] focus-visible:outline-none',
 			(selected || raised) && 'z-1',
 			// With another tool in hand they are part of the picture. The
 			// box that selects them shows them as they are.

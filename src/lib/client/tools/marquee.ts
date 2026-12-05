@@ -1,13 +1,11 @@
 // The box that selects several things at once: what on the map a box that
 // was dragged over it catches.
 
+import { pinHeight, pinReach } from '#lib/client/pins.ts';
 import { within } from '#lib/client/stage.svelte.ts';
 import { templateBox, touchesBox } from '#lib/shared/drawing.ts';
 import { isTemplate, type Marker, type Point } from '#lib/shared/types.ts';
 import type { Board } from './board.ts';
-
-/** How tall a pin stands over its spot, on screen. */
-export const PIN_HEIGHT = 44;
 
 /**
  * Everything a box dragged over the map touches, by id: the tokens and
@@ -61,10 +59,10 @@ export function caughtIn(
 		if (x0 <= box.x1 && x1 >= box.x0 && y0 <= box.y1 && y1 >= box.y0) caught.push(drawing.id);
 	}
 	if (!battle) {
-		// A pin stands on its spot, and is as big on screen at any zoom: it is
-		// caught by the box around it.
-		const wide = 16 / (stage.view.k * W);
-		const tall = PIN_HEIGHT / (stage.view.k * H);
+		// A pin stands on its spot, and its size is one on screen, not on the
+		// map: it is caught by the box around it.
+		const wide = pinReach(stage) / (stage.view.k * W);
+		const tall = pinHeight(stage) / (stage.view.k * H);
 		for (const marker of markers) {
 			if (!canGrabMarker(marker)) continue;
 			const apart =

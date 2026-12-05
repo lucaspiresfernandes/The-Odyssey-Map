@@ -9,6 +9,7 @@
 
 	import type { Snippet } from 'svelte';
 	import type { View } from '#lib/client/mapview.ts';
+	import { pinHeight } from '#lib/client/pins.ts';
 	import {
 		barSpot,
 		cardSpot,
@@ -20,7 +21,6 @@
 	import { DOUBLE_TAP_MS } from '#lib/client/tools/board.ts';
 	import type { Carry } from '#lib/client/tools/carry.svelte.ts';
 	import type { FogBrush } from '#lib/client/tools/fog-brush.svelte.ts';
-	import { PIN_HEIGHT } from '#lib/client/tools/marquee.ts';
 	import type { RegionShape } from '#lib/client/tools/outline.ts';
 	import type { Pen } from '#lib/client/tools/pen.svelte.ts';
 	import type { RegionShaper } from '#lib/client/tools/regions.svelte.ts';
@@ -191,7 +191,7 @@
 	let card = $state<ReturnType<typeof MarkerCard>>();
 
 	const cardPosition = $derived(
-		active && cardSpot(frame, [active.x, active.y], PIN_HEIGHT + 12, 12, cardW, cardH)
+		active && cardSpot(frame, [active.x, active.y], pinHeight(stage) + 12, 12, cardW, cardH)
 	);
 
 	/**
@@ -204,7 +204,7 @@
 			frame,
 			boxOf(selectedMarkers.map(markerSpot)),
 			{ w: barW, h: barH },
-			{ raise: PIN_HEIGHT, drop: 8, lift: 8 }
+			{ raise: pinHeight(stage), drop: 8, lift: 8 }
 		);
 	});
 

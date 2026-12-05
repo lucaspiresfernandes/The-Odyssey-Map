@@ -19,6 +19,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { KEY, chord, isTyping, usesArrows } from '#lib/client/keys.ts';
 	import { nameSpot, type Frame } from '#lib/client/placement.ts';
+	import { pinSize } from '#lib/client/pins.ts';
 	import { Stage, clamped, inside } from '#lib/client/stage.svelte.ts';
 	import { POINT_CURSOR, tintOf } from '#lib/client/tints.ts';
 	import {
@@ -1509,7 +1510,8 @@
 		onpointerleave={clearHover}
 	>
 		<!-- Everything inside scales with the map. --inv undoes that scale, for
-		     the things that should stay the same size on screen: scale-(--inv). -->
+		     the things that should stay the same size on screen: scale-(--inv).
+		     --pin does it for the pins, at the size they have at this zoom. -->
 		<div
 			class={['absolute top-0 left-0 origin-top-left', !ready && 'invisible']}
 			bind:this={stage.world}
@@ -1517,6 +1519,7 @@
 			style:height="{H}px"
 			style:transform="translate({view.x}px, {view.y}px) scale({view.k})"
 			style:--inv={1 / view.k}
+			style:--pin={pinSize(stage) / view.k}
 		>
 			<MapPicture {map} {source} {borrowed} {blownUp} {image} {battle} {view} {cw} {ch} />
 
