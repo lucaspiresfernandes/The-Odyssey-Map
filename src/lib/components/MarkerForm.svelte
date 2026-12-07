@@ -144,7 +144,7 @@
 				<span>
 					Locked
 					<small class="block text-muted">
-						Players see a question mark there, and none of this, until you unlock it.
+						Players see its type there, and none of the rest, until you unlock it.
 					</small>
 				</span>
 			</label>

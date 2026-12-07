@@ -274,10 +274,10 @@ GM's, and each is taken back with `Ctrl+Z`.
   until you open it. Tick **Closed to players** when naming a new region to draw it
   that way.
 - **Locked.** The padlock on a pinned world marker's card, or `K`, and under world markers
-  selected together. A locked marker stays on the players' map as a grey question mark:
-  its card is titled "Unknown" and reads "Who knows what you might find...?". Its own
-  title, description, type and picture are not sent to them, and the finder knows it by
-  nothing else. Your own pin stays as it is, with a small padlock on its shoulder. Unlock
+  selected together. A locked marker stays on the players' map in its type's colour and
+  icon, with a small question mark on its shoulder: its card names its type, is titled
+  "Unknown" and reads "Who knows what you might find...?". Its own title, description and
+  picture are not sent to them, and the finder knows it by nothing else. Your own pin stays as it is, with a small padlock on its shoulder. Unlock
   it and the players read it as it is, and it glints as something new. Tick **Locked**
   in the marker's form to place it that way.
 
@@ -806,7 +806,7 @@ On a world map:
 | `L`, `F2` | Edit the pinned marker, or rename the selected region |
 | `G` | Move the pinned marker |
 | `Enter` | Enter the selected region, as the GM |
-| `K` | Lock the selected marker, a question mark to players, or unlock it; close the selected region to players, or open it. As the GM |
+| `K` | Lock the selected marker, only its type to players, or unlock it; close the selected region to players, or open it. As the GM |
 | `H`, `Shift+H` | Hide the marker or region from the players or reveal it, open its visibility, as the GM |
 
 The GM's, on either kind of map:

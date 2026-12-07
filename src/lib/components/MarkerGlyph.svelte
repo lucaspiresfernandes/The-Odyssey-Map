@@ -35,8 +35,6 @@
     point_of_interest: "M7 21V4 M7 5h10.5l-2.6 3.5 2.6 3.5H7",
     // Lines of text.
     note: "M6 7h12 M6 12h12 M6 17h7",
-    // Question mark: what a locked marker is to the players.
-    locked: "M8.5 9a3.5 3.5 0 1 1 5.6 2.8c-1.2.9-2.1 1.6-2.1 3.2 M12 18.6v.2",
   };
 </script>
 

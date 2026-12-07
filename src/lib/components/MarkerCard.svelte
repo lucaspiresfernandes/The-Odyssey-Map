@@ -19,7 +19,7 @@
 		onmove: (marker: Marker) => void;
 		ondelete: (marker: Marker) => void;
 		onhide: (marker: Marker, hidden: boolean) => void;
-		/** The GM locks a world marker, a question mark to the players, or unlocks it. */
+		/** The GM locks a world marker, only its type to the players, or unlocks it. */
 		onlock: (marker: Marker, locked: boolean) => void;
 		/** The players of the campaign, for the GM to read who a hidden marker is a secret with. */
 		players?: Player[];
@@ -155,8 +155,8 @@
 		</p>
 	{/if}
 	{#if marker.locked && gm}
-		<!-- A player's card says so itself: it is the question mark. -->
-		<p class="text-xs text-[#e8b85a]">Locked: players see a question mark</p>
+		<!-- A player's card says so itself: it is the unknown. -->
+		<p class="text-xs text-[#e8b85a]">Locked: players see only its type</p>
 	{/if}
 	{#if marker.kind === 'player'}
 		<p class="text-xs text-muted">
@@ -199,7 +199,7 @@
 						icon={marker.locked ? 'lock' : 'unlock'}
 						label={marker.locked ? 'Unlock' : 'Lock'}
 						hint={marker.locked
-							? 'Players see a question mark'
+							? 'Players see only its type'
 							: 'Players read it as it is'}
 						shortcut={KEY.lock}
 						active={marker.locked}

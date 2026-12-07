@@ -317,7 +317,7 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 		.innerJoin(maps, eq(maps.id, markers.mapId))
 		.where(and(eq(maps.campaignId, campaignId), eq(markers.image, file), isNull(markers.deletedAt)))
 		.all()
-		// A locked one shows them a question mark, and keeps its picture.
+		// A locked one shows them only its type, and keeps its picture.
 		.filter((marker) => !marker.locked && canSeeMarker(who, marker, marker.fog));
 	// A map someone is kept out of keeps its picture from them, and those of what is on it.
 	const open = new Map<string, boolean>();

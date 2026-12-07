@@ -41,24 +41,16 @@ export const MARKER_TYPES = [
   { id: "note", label: "Note", color: "#c9b891" },
 ] as const;
 
-/**
- * What a locked world marker is to the players: a question mark. It is no
- * type to choose. A player is sent it in place of the type the marker has,
- * and the GM never is.
- */
-export const LOCKED_TYPE = { id: "locked", label: "Locked", color: "#8d96aa" } as const;
-
 /** What the card of a locked world marker says to the players, in place of its own words. */
 export const LOCKED_TITLE = "Unknown";
 export const LOCKED_DESCRIPTION = "Who knows what you might find...?";
 
-export type MarkerType = (typeof MARKER_TYPES)[number]["id"] | typeof LOCKED_TYPE.id;
+export type MarkerType = (typeof MARKER_TYPES)[number]["id"];
 
 /** The types a world marker can be given. */
 export const MARKER_TYPE_IDS: readonly string[] = MARKER_TYPES.map((t) => t.id);
 
 export function markerType(id: string) {
-  if (id === LOCKED_TYPE.id) return LOCKED_TYPE;
   return (
     MARKER_TYPES.find((t) => t.id === id) ??
     MARKER_TYPES[MARKER_TYPES.length - 1]
@@ -89,9 +81,9 @@ export interface Marker {
   seenBy: string[];
   /**
    * Only ever true for world markers. A locked one is on the map for the
-   * players as a question mark: they are sent where it is and nothing of
-   * what it is. Its type is `locked` to them, its title and description
-   * are `LOCKED_TITLE` and `LOCKED_DESCRIPTION`, and it has no picture.
+   * players as an unknown: they are sent where it is and its type, and
+   * nothing of what it says. Its title and description are `LOCKED_TITLE`
+   * and `LOCKED_DESCRIPTION` to them, and it has no picture.
    * The GM is sent it whole.
    */
   locked: boolean;

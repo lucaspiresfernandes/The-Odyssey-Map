@@ -7,7 +7,6 @@ import { isFogged, isOutOfSight, middleOf, type Sight } from './fog';
 import {
 	LOCKED_DESCRIPTION,
 	LOCKED_TITLE,
-	LOCKED_TYPE,
 	NO_FOG,
 	type Drawing,
 	type Fog,
@@ -49,15 +48,14 @@ export function forEyes<T extends { seenBy?: string[] }>(who: Who, thing: T): T 
 
 /**
  * A marker as this person is sent it. On top of what `forEyes` keeps back,
- * a locked one is a question mark to a player: where it is, and nothing of
- * what it is. One from before markers could be locked is not.
+ * a locked one is an unknown to a player: where it is and what type it is,
+ * and nothing of what it says. One from before markers could be locked is not.
  */
 export function markerForEyes(who: Who, marker: Marker): Marker {
 	const seen = { ...forEyes(who, marker), locked: marker.locked ?? false };
 	if (roleOf(who) === 'gm' || !seen.locked) return seen;
 	return {
 		...seen,
-		type: LOCKED_TYPE.id,
 		title: LOCKED_TITLE,
 		description: LOCKED_DESCRIPTION,
 		image: null

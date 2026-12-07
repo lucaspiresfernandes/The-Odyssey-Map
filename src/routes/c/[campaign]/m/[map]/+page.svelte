@@ -59,7 +59,6 @@
 		textSizeStep,
 		FOG_BRUSH,
 		LIMITS,
-		LOCKED_TYPE,
 		MARKER_TYPES,
 		TOKEN_COLORS,
 		type Command,
@@ -497,11 +496,8 @@
 		for (const marker of world.markers) counts[marker.type] = (counts[marker.type] ?? 0) + 1;
 		return counts;
 	});
-	/**
-	 * The types the filter offers: the ones a marker can be given, and for a
-	 * player on a map with locked markers, the question marks.
-	 */
-	const filterTypes = $derived(typeCounts.locked ? [...MARKER_TYPES, LOCKED_TYPE] : MARKER_TYPES);
+	/** The types the filter offers: the ones a marker can be given. Locked markers are under their own. */
+	const filterTypes = MARKER_TYPES;
 	/** How many of those are filtered out. */
 	const typesHidden = $derived(filterTypes.filter((type) => hiddenTypes.includes(type.id)).length);
 	/** What the filter is keeping off the map, in a few words, or nothing when it is all there. */

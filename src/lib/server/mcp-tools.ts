@@ -61,7 +61,7 @@ export const INSTRUCTIONS = (campaign: string) =>
 		'How to work:',
 		'- Start with get_campaign for the maps and their ids, then get_map for what is on one.',
 		'- Before placing anything by what the map shows (a coast, a road, a mountain), look at it with view_map. Its picture has a lettered grid to read positions from, and its `area` gives a closer look at a part of a big map.',
-		'- hidden: to the players it is not there. locked (a marker): the players see a question mark and none of what it says. closed (a region): the players see it and can’t step in. When the GM has not said, leave new things in plain sight.',
+		'- hidden: to the players it is not there. locked (a marker): the players see its type and none of what it says. closed (a region): the players see it and can’t step in. When the GM has not said, leave new things in plain sight.',
 		'- Every change answers with `undo` numbers. Hand them to the undo tool to take that change back.',
 		'- Tokens, drawings, the fog and the turn order are the GM’s to work in the app, and so is deleting a region, which takes the maps behind it along for good.'
 	].join('\n');
@@ -373,7 +373,7 @@ const MARKER_FIELDS: Record<string, Schema> = {
 	locked: {
 		type: 'boolean',
 		description:
-			'Locked: the players see a question mark where it is, and none of what it is, until it is unlocked.'
+			'Locked: the players see where it is and its type, and none of what it says, until it is unlocked.'
 	},
 	seenBy: SEEN_BY
 };

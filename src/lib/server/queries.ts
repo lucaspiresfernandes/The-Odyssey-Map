@@ -203,7 +203,7 @@ export function diagonalOf(db: Db, map: Pick<MapInfo, 'diagonal' | 'parentId'>):
  * written there. A player is told of none that are hidden from them, nor of
  * anything behind a region they can't step through: hidden, closed, or
  * still under the fog. Nor of a locked marker: it has no name they know to
- * look for, and the question mark on the map is all they are shown of it.
+ * look for, and its type on the map is all they are shown of it.
  */
 export function findable(db: Db, campaignId: string, who: Who): FindEntry[] {
 	const gm = roleOf(who) === 'gm';

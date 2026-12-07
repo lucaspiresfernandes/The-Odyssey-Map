@@ -82,7 +82,7 @@
 			? canShape
 				? ' (hidden from players)'
 				: ' (a secret)'
-			: ''}{marker.locked && canShape ? ' (locked: a question mark to players)' : ''}{fresh.includes(
+			: ''}{marker.locked && canShape ? ' (locked: players see only its type)' : ''}{fresh.includes(
 			marker.id
 		)
 			? ' (new)'
@@ -131,9 +131,10 @@
 			>
 				<MarkerGlyph type={marker.type} size={16} />
 			</span>
-			{#if marker.locked && canShape}
-				<!-- The GM's pin is the marker as it is. The padlock on its
-				     shoulder says the players see a question mark in its place. -->
+			{#if marker.locked}
+				<!-- On its shoulder: for the GM a padlock, saying the players see
+				     only its type; for the players a question mark, saying what
+				     it is has yet to be found out. -->
 				<span
 					class="absolute -top-1 -right-1.5 flex size-4 items-center justify-center rounded-full border border-[#55607a] bg-[#12151c] text-cream"
 					data-locked={marker.id}
@@ -144,12 +145,16 @@
 						height="10"
 						fill="none"
 						stroke="currentColor"
-						stroke-width="2.6"
+						stroke-width={canShape ? 2.6 : 3}
 						stroke-linecap="round"
 						stroke-linejoin="round"
 						aria-hidden="true"
 					>
-						<path d="M5 11h14v10H5Z M8 11V7.5a4 4 0 0 1 8 0V11" />
+						<path
+							d={canShape
+								? 'M5 11h14v10H5Z M8 11V7.5a4 4 0 0 1 8 0V11'
+								: 'M8.5 9a3.5 3.5 0 1 1 5.6 2.8c-1.2.9-2.1 1.6-2.1 3.2 M12 18.6v.2'}
+						/>
 					</svg>
 				</span>
 			{/if}

@@ -216,7 +216,7 @@ export const markers = sqliteTable(
 		hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
 		/** The players a hidden marker is shown to all the same, by user id. */
 		seenBy: text('seen_by', { mode: 'json' }).$type<string[]>().notNull().default([]),
-		/** On the map for the players as a question mark: what it is, is still to be found out. */
+		/** On the map for the players as an unknown of its type: what it is, is still to be found out. */
 		locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
 		/** File name of the picture its card shows, out of the gallery. Null for none. */
 		image: text('image'),

@@ -52,7 +52,7 @@
 		);
 	}
 
-	/** Locks the selected world markers, a question mark each to the players, or with all of them locked, unlocks them. */
+	/** Locks the selected world markers, only their type to the players, or with all of them locked, unlocks them. */
 	export function lock() {
 		const pins = selectedMarkers.filter((m) => m.kind === 'world');
 		const locked = !pins.every((m) => m.locked);
@@ -123,8 +123,8 @@
 						: !locked
 							? 'Players read them as they are'
 							: locked < pins.length
-								? 'Some of them are a question mark to players'
-								: 'Players see a question mark for each'}
+								? 'Players see only the type of some of them'
+								: 'Players see only the type of each'}
 					shortcut={KEY.lock}
 					active={locked > 0}
 					onclick={lock}

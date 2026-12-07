@@ -1,5 +1,5 @@
-// A locked world marker: on the map for the players as a question mark,
-// with nothing of what it is sent to them, until the GM unlocks it.
+// A locked world marker: on the map for the players as an unknown of its
+// type, with nothing of what it says sent to them, until the GM unlocks it.
 
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { exportCampaign, importCampaign } from './archive';
@@ -65,16 +65,15 @@ const markersFor = (who: Actor | 'player') =>
 const sent = (event: StoredEvent, who: Actor | 'player'): Patch | null =>
 	toLiveEvent(db, event, who === 'player' ? 'player' : viewerOf(who))?.patch ?? null;
 
-/** Nothing of the marker's own is in what was sent. */
+/** Nothing of what the marker says is in what was sent. Its type is. */
 function keepsTheSecret(told: unknown) {
 	const text = JSON.stringify(told);
 	expect(text).not.toContain('Dragon');
 	expect(text).not.toContain('black stair');
-	expect(text).not.toContain('treasure');
 }
 
 describe('a locked marker', () => {
-	test('is a question mark to the players, and itself to the GM', () => {
+	test('is an unknown of its type to the players, and itself to the GM', () => {
 		const made = place({ locked: true }).after as Marker;
 		expect(made).toMatchObject({ locked: true, type: 'treasure', title: 'The Dragon Hoard' });
 		expect(markersFor(gm)[0]).toMatchObject({ locked: true, type: 'treasure', title: 'The Dragon Hoard' });
@@ -84,7 +83,7 @@ describe('a locked marker', () => {
 			expect(seen).toMatchObject({
 				id: made.id,
 				locked: true,
-				type: 'locked',
+				type: 'treasure',
 				title: LOCKED_TITLE,
 				description: LOCKED_DESCRIPTION,
 				image: null,
@@ -105,25 +104,30 @@ describe('a locked marker', () => {
 	test('what a player is sent as it happens keeps the secret too', () => {
 		const made = place({ locked: true });
 		const patch = sent(made, mira);
-		expect(patch).toMatchObject({ t: 'marker.upsert', marker: { type: 'locked', title: LOCKED_TITLE } });
+		expect(patch).toMatchObject({ t: 'marker.upsert', marker: { type: 'treasure', title: LOCKED_TITLE } });
 		keepsTheSecret(patch);
 		expect(sent(made, gm)).toMatchObject({ marker: { title: 'The Dragon Hoard', locked: true } });
 	});
 
-	test('what the GM writes on it is no news to a player, and where it stands is', () => {
+	test('what the GM writes on it is no news to a player, and where it stands and its type are', () => {
 		const id = (place({ locked: true }).after as Marker).id;
 		const [reworded] = perform(db, gm, {
 			t: 'marker.update',
 			id,
-			changes: { title: 'The Dragon Hoard, emptied', type: 'ruins' }
+			changes: { title: 'The Dragon Hoard, emptied', description: 'Nothing left.' }
 		});
 		expect(sent(reworded, mira)).toBeNull();
 		expect(sent(reworded, gm)).toMatchObject({ marker: { title: 'The Dragon Hoard, emptied' } });
 
 		const [moved] = perform(db, gm, { t: 'marker.update', id, changes: { x: 0.25 } });
 		const patch = sent(moved, mira);
-		expect(patch).toMatchObject({ t: 'marker.upsert', marker: { x: 0.25, type: 'locked' } });
+		expect(patch).toMatchObject({ t: 'marker.upsert', marker: { x: 0.25, type: 'treasure' } });
 		keepsTheSecret(patch);
+
+		const [retyped] = perform(db, gm, { t: 'marker.update', id, changes: { type: 'ruins' } });
+		const told = sent(retyped, mira);
+		expect(told).toMatchObject({ t: 'marker.upsert', marker: { type: 'ruins', title: LOCKED_TITLE } });
+		keepsTheSecret(told);
 	});
 
 	test('unlocked, it is read by everyone, and locked again it is a question mark again', () => {

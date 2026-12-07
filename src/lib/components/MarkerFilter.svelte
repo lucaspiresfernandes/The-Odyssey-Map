@@ -2,12 +2,12 @@
 	// Which types of marker a world map shows, and whether it shows its
 	// regions. It only changes what this person sees.
 
-	import { type MARKER_TYPES, type LOCKED_TYPE, type MarkerType } from '#lib/shared/types.ts';
+	import { type MARKER_TYPES, type MarkerType } from '#lib/shared/types.ts';
 	import MarkerGlyph from './MarkerGlyph.svelte';
 
 	interface Props {
-		/** The types to choose among: the ones a marker can be given, and the question marks of a map that has any. */
-		types: readonly ((typeof MARKER_TYPES)[number] | typeof LOCKED_TYPE)[];
+		/** The types to choose among: the ones a marker can be given. */
+		types: readonly (typeof MARKER_TYPES)[number][];
 		/** The types of marker filtered out. */
 		hiddenTypes: MarkerType[];
 		/** How many markers of each type this map holds, shown or not. */
