@@ -7,7 +7,8 @@ const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
  * The most a request may carry: a map image, and a little for what goes
- * with it. Only a campaign being imported may be bigger: see vite.config.ts.
+ * with it. MCP sends that image as base64. Campaign imports have their
+ * own limit in vite.config.ts.
  */
 const BODY_LIMIT = 264 * 1024 * 1024;
 
@@ -21,7 +22,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	const sent = Number(event.request.headers.get('content-length') ?? 0);
-	if (sent > BODY_LIMIT && event.url.pathname !== '/import') {
+	const limit = event.route.id === '/mcp/[[key]]' ? Math.ceil(BODY_LIMIT / 3) * 4 : BODY_LIMIT;
+	if (sent > limit && event.url.pathname !== '/import') {
 		return new Response('That is too much to send at once.', { status: 413 });
 	}
 

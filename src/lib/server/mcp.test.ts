@@ -14,9 +14,9 @@ import {
 	type Campaign
 } from './campaigns';
 import { openDb, type Db } from './db';
-import { addToGallery, newImageFile } from './gallery';
-import { diskStorage, getStorage, setStorage } from './storage';
-import { uploadKey } from './tiles';
+import { listGallery } from './gallery';
+import { settled } from './preparing';
+import { diskStorage, setStorage } from './storage';
 import { MCP_VERSIONS, answerMcp, faultIn, type McpAnswer, type McpTable } from './mcp';
 import { TOOLS } from './mcp-tools';
 import { getMapSnapshot } from './queries';
@@ -475,12 +475,15 @@ describe('reading a campaign', () => {
 	});
 
 	test('a big map shown whole says there is more to see', async () => {
-		const file = newImageFile('png');
 		const png = await sharp({ create: { width: 3200, height: 2000, channels: 3, background: '#456' } })
 			.png()
 			.toBuffer();
-		await getStorage().put(uploadKey(file), png);
-		addToGallery(db, table.actor, { kind: 'map', name: 'Sea', file, width: 3200, height: 2000 });
+		const { value: upload } = await call('upload_picture', { name: 'Sea.png', data: png.toString('base64') });
+		expect(upload.ready).toBe(false);
+		const { file } = upload;
+		expect((await call('list_pictures')).value.preparing).toMatchObject([{ file }]);
+		await settled(file);
+		expect((await call('list_pictures')).value.pictures).toMatchObject([{ file, width: 3200, height: 2000 }]);
 		await call('update_map', { id: campaign.rootMapId, image: file });
 
 		const whole = (await call('view_map', { mapId: campaign.rootMapId })).value;
@@ -507,6 +510,40 @@ describe('reading a campaign', () => {
 		]);
 		expect((await call('search', { query: 'dragon' })).value.found).toEqual([]);
 		expect((await call('search', { query: '   ' })).refused).toBe(true);
+	});
+});
+
+describe('gallery pictures', () => {
+	test('a hidden upload can be used on maps and marker cards, replaced, cleared and restored', async () => {
+		const mapId = campaign.rootMapId;
+		const data = (await sharp({ create: { width: 80, height: 60, channels: 3, background: '#456' } })
+			.png()
+			.toBuffer()).toString('base64');
+		const { value: art } = await call('upload_picture', { name: 'Old_port.png', data });
+		expect(art).toMatchObject({ name: 'Old port', ready: true, kind: 'map', width: 80, height: 60 });
+		expect(listGallery(db, table.actor)).toMatchObject([{ file: art.file, hidden: true }]);
+		const map = await call('update_map', { id: mapId, image: art.file });
+		expect(map.value.map.image).toBe(art.file);
+		const { value: made } = await call('create_marker', {
+			mapId, title: 'Port', x: 0.2, y: 0.3, image: art.file
+		});
+		expect(made.marker.image).toBe(art.file);
+		const { id } = made.marker;
+		const { value: icon } = await call('upload_picture', { name: 'Bell.png', data, kind: 'token' });
+		expect(icon.file).toEndWith('.webp');
+		expect((await call('update_map', { id: mapId, image: icon.file })).refused).toBe(true);
+		expect((await call('update_marker', { id, image: icon.file })).value.marker.image).toBe(icon.file);
+		const cleared = await call('update_marker', { id, image: null });
+		expect(cleared.value.marker.image).toBeNull();
+		await call('undo', { changes: cleared.value.undo });
+		expect((await call('get_map', { mapId })).value.markers[0].image).toBe(icon.file);
+	});
+
+	test('malformed base64 and non-images leave the gallery empty', async () => {
+		for (const data of ['!!!', 'bm90IGFuIGltYWdl']) {
+			expect((await call('upload_picture', { name: 'Sea.png', data })).refused).toBe(true);
+		}
+		expect((await call('list_pictures')).value).toEqual({ pictures: [], preparing: [] });
 	});
 });
 

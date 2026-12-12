@@ -3,15 +3,13 @@
 //
 // The AI acts as the GM. It reads everything the GM sees, what is hidden
 // from the players included, and it changes the world the way the GM's own
-// browser does: every tool that changes something makes a command and has
-// it carried out by `world.ts`, which checks it, logs it and has the table
-// told. So nothing here writes to the database, and nothing an AI does is
-// out of reach of undo.
+// browser does. Map and marker changes go through world.ts for history
+// and undo. Uploads go through the gallery, outside that history.
 //
 // What it is given is what shapes the world: the maps and their settings,
 // the regions that lead from one to the next, and the markers on them. What
 // is left to the GM's own hands is what runs a session, and what can't be
-// taken back: tokens and the turn order, drawings, the fog, the gallery and
+// taken back: tokens and the turn order, drawings, the fog, gallery removal and
 // the seats, and deleting a region with the maps behind it.
 
 import { and, eq, isNull } from 'drizzle-orm';
@@ -19,6 +17,8 @@ import { dateOf } from './campaigns';
 import { listGallery } from './gallery';
 import { fail } from './inputs';
 import { numbersOf, pictureOf } from './legend';
+import { preparingIn } from './preparing';
+import { uploadPicture } from './upload';
 import type { Content, McpTable, Schema, Tool } from './mcp';
 import { findable, getMapSnapshot, playersOf } from './queries';
 import { maps, markers, regions } from './schema';
@@ -33,6 +33,7 @@ import {
 	UNITS,
 	type Command,
 	type Diagonal,
+	type GalleryKind,
 	type Grid,
 	type MapKind,
 	type MapSnapshot,
@@ -62,7 +63,8 @@ export const INSTRUCTIONS = (campaign: string) =>
 		'- Start with get_campaign for the maps and their ids, then get_map for what is on one.',
 		'- Before placing anything by what the map shows (a coast, a road, a mountain), look at it with view_map. Its picture has a lettered grid to read positions from, and its `area` gives a closer look at a part of a big map.',
 		'- hidden: to the players it is not there. locked (a marker): the players see its type and none of what it says. closed (a region): the players see it and can’t step in. When the GM has not said, leave new things in plain sight.',
-		'- Every change answers with `undo` numbers. Hand them to the undo tool to take that change back.',
+		'- Use upload_picture or list_pictures to get a gallery file for update_map, create_marker or update_marker.',
+		'- Use the returned `undo` numbers to take changes back. Uploads stay in the gallery even after undoing an assignment.',
 		'- Tokens, drawings, the fog and the turn order are the GM’s to work in the app, and so is deleting a region, which takes the maps behind it along for good.'
 	].join('\n');
 
@@ -384,6 +386,12 @@ const MARKER_FIELDS: Record<string, Schema> = {
 	},
 	x: X,
 	y: Y,
+	image: {
+		type: 'string',
+		nullable: true,
+		maxLength: 80,
+		description: 'World marker card picture. Use a ready file of either kind from upload_picture or list_pictures. Null removes it.'
+	},
 	hidden: {
 		type: 'boolean',
 		description: 'Hidden from the players: to them it is not on the map. False puts it in plain sight.'
@@ -607,10 +615,11 @@ export const TOOLS: Tool[] = [
 		title: 'List the gallery',
 		does: 'reads',
 		description:
-			'The pictures the campaign keeps in its gallery: map images, to lay under a map with update_map, and token pictures. `file` is what names one. Pictures are added by the GM in the app.',
+			'Use a file from pictures for a world marker or a map (map kind only). Check preparing for queued uploads and errors.',
 		input: { type: 'object', properties: {} },
 		async run(table) {
 			return told({
+				preparing: preparingIn(table.campaign.id),
 				pictures: listGallery(table.db, table.actor).map((picture) => ({
 					file: picture.file,
 					name: picture.name,
@@ -619,6 +628,40 @@ export const TOOLS: Tool[] = [
 					height: picture.height
 				}))
 			});
+		}
+	},
+
+	{
+		name: 'upload_picture',
+		title: 'Upload a gallery picture',
+		does: 'adds',
+		description:
+			'Adds a PNG, JPEG, WebP, GIF or AVIF to the campaign gallery, hidden from players. If ready is false, check list_pictures until the file appears in pictures. Pass file as image to update_map, create_marker or update_marker. Gallery uploads cannot be undone.',
+		input: {
+			type: 'object',
+			required: ['name', 'data'],
+			properties: {
+				name: { type: 'string', maxLength: 255, description: 'Original filename, used for the gallery name.' },
+				data: {
+					type: 'string',
+					maxLength: 4 * Math.ceil(LIMITS.imageBytes / 3),
+					description: 'Standard base64 image bytes with padding, without a data URL prefix.'
+				},
+				kind: {
+					type: 'string',
+					enum: ['map', 'token'],
+					description: 'Defaults to map for full-resolution maps and marker art. Token pictures are resized and can also go on markers.'
+				}
+			}
+		},
+		async run(table, { name, data, kind = 'map' }: { name: string; data: string; kind?: GalleryKind }) {
+			let bytes: Uint8Array;
+			try {
+				bytes = Uint8Array.fromBase64(data, { lastChunkHandling: 'strict' });
+			} catch {
+				fail('invalid', 'Send the image as standard base64 with padding.');
+			}
+			return told(await uploadPicture(table.db, table.actor, kind, name, bytes));
 		}
 	},
 
@@ -773,7 +816,7 @@ export const TOOLS: Tool[] = [
 				image: {
 					type: 'string',
 					maxLength: 80,
-					description: 'The `file` of a map image from list_pictures, to lay under the map. The map takes its shape.'
+					description: 'A ready map file from upload_picture or list_pictures. The map takes its shape.'
 				},
 				miles: {
 					type: 'number',

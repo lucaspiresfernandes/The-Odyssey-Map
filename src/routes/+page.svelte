@@ -245,11 +245,11 @@
 	<Modal title="Let an AI help with “{campaign.name}”" onclose={closeLink}>
 		<p>
 			An assistant that speaks MCP, like Claude, can read this campaign's maps and help you shape
-			them: place and reword markers, draw regions, set up a map.
+			them. It can draw regions, place markers and upload pictures for maps and marker cards.
 		</p>
 		<p class="text-[13px] text-muted">
 			It is let in with a link, as you: it sees what is hidden from the players, and what it
-			changes is on the table at once. Each thing it does can be taken back.
+			changes is on the table at once. Undoing a change leaves uploaded pictures in the gallery.
 		</p>
 
 		{#if address}

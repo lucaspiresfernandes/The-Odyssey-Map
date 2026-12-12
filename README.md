@@ -339,12 +339,24 @@ What the assistant is given:
 | `view_map` | A picture of a map, or of a part of it for a closer look, so it can see where the coast is before it puts a harbour on it |
 | `measure_distance` | Measure between two spots on one map. Give `mapId` and specify each of `from` and `to` as `{"markerId":"..."}` or `{"x":0.25,"y":0.5}`. World maps need a scale and include estimated travel time. Battle maps use the grid’s diagonal rule. |
 | `search` | Maps, markers, notes and tokens by name, across the campaign |
-| `list_pictures` | The gallery, to pick a map image from |
+| `upload_picture` | Add a picture to the campaign gallery |
+| `list_pictures` | Find pictures for maps and markers and check pending uploads |
 | `create_marker`, `update_marker`, `delete_marker` | Place a world marker, reword it, move it, hide or lock it, take it off the map |
 | `create_region`, `update_region` | Draw a region, which makes the map behind it; rename, reshape, hide or close it |
 | `update_map` | A map's name, image and scale, and on a battle map its grid |
 | `set_date` | The date in the world |
-| `undo` | Take back what it did |
+| `undo` | Take back changes to the world |
+
+To upload art, call `upload_picture` with the filename in `name` and the image bytes
+in `data` as standard padded base64 without a data URL prefix. The default `kind` is
+`map`, which keeps the original resolution. Use `token` for a smaller copy. If
+`ready` is false, check `list_pictures` until the file moves from `preparing` to
+`pictures`. A failed upload has an `error` in `preparing`.
+
+Pass the returned `file` as `image` to `update_map` (map pictures only) or to
+`create_marker` or `update_marker` (either kind). Set `image` to `null` to clear
+a world marker's picture. Uploads start hidden in the gallery. Undoing an
+assignment leaves the picture there for reuse.
 
 A picture alone tells an AI little: it sees a pin, and can't say which pin. So on the
 pictures `view_map` draws, every marker and note has a number in a light box, with a
@@ -364,12 +376,12 @@ outright: how far each thing is from the map's left edge and from its top, in th
 own units, how big each region is, which regions a marker or a region lies inside, and
 which markers a region holds. On a map with no scale it gives no distances, and says so.
 
-Every change it makes answers with the numbers that undo it, and it is told to use them
+Each change to the world answers with the numbers that undo it, and it is told to use them
 when asked to take something back. Its changes are not in your own `Ctrl+Z`, which takes
 back what you did yourself.
 
 What it is not given is what runs a session, and what can't be taken back: tokens and
-the turn order, drawings, the fog, the gallery, the seats, and deleting a region, which
+the turn order, drawings, the fog, removing gallery pictures, the seats, and deleting a region, which
 takes the maps behind it along for good. Those stay in your hands.
 
 ### Deleting a campaign
