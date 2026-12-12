@@ -188,6 +188,7 @@ describe('the protocol', () => {
 		}
 		const by = (name: string) => tools.find((tool) => tool.name === name)!;
 		expect(by('get_map').annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+		expect(by('measure_distance').annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
 		expect(by('create_marker').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
 		expect(by('delete_marker').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
 		// A value that can be cleared says so the way JSON Schema does.
@@ -339,6 +340,48 @@ describe('reading a campaign', () => {
 		expect(metric.markers[1].at).toBe('1,350 km from the left edge, 563 km from the top');
 		// The map behind a region works its scale out from the region.
 		expect((await call('get_map', { mapId: port.value.region.leadsTo })).value.scale.across).toBe('540 km');
+	});
+
+	test('measure_distance uses the map proportions, units and pace for markers and points', async () => {
+		const mapId = campaign.rootMapId;
+		const a = await call('create_marker', { mapId, title: 'Inn', x: 0, y: 0 });
+		const b = await call('create_marker', { mapId, title: 'Pass', x: 0.375, y: 0.8 });
+		const from = { markerId: a.value.marker.id };
+		const to = { markerId: b.value.marker.id };
+		expect((await call('measure_distance', { mapId, from, to })).text).toContain('no scale');
+		await call('update_map', { id: mapId, miles: 80, dayMiles: 25, units: 'metric' });
+		// 30 miles east and 40 south on a map 80 miles wide and 50 tall.
+		const expected = { distance: '75 km', miles: 50, travelTime: 'about 2 days' };
+		expect((await call('measure_distance', { mapId, from, to })).value).toEqual(expected);
+		expect((await call('measure_distance', { mapId, from, to: { x: 0.375, y: 0.8 } })).value).toEqual(expected);
+		expect((await call('measure_distance', { mapId, from, to: from })).value).toEqual({
+			distance: '0 km', miles: 0, travelTime: null
+		});
+	});
+
+	test('measure_distance rejects incomplete, ambiguous, off-map and foreign endpoints', async () => {
+		const root = campaign.rootMapId;
+		const pin = await call('create_marker', { mapId: root, title: 'Inn', x: 0.5, y: 0.5 });
+		const child = await call('create_region', { mapId: root, name: 'Town', points: SQUARE });
+		const mapId = child.value.region.leadsTo;
+		await call('update_map', { id: mapId, miles: 10 });
+		const to = { x: 0, y: 0 };
+		const markerId = pin.value.marker.id;
+		for (const from of [{}, { x: 0 }, { markerId, ...to }, { x: 2, y: 0 }, { markerId }]) {
+			expect((await call('measure_distance', { mapId, from, to })).refused).toBe(true);
+		}
+	});
+
+	test('measure_distance follows the battle grid diagonal rule', async () => {
+		const room = await call('create_region', {
+			mapId: campaign.rootMapId, name: 'Hall', points: SQUARE, kind: 'battle'
+		});
+		const mapId = room.value.region.leadsTo;
+		const args = { mapId, from: { x: 0, y: 0 }, to: { x: 3 / 32, y: 4 / 20 } };
+		await call('update_map', { id: mapId, diagonal: 'one' });
+		expect((await call('measure_distance', args)).value).toEqual({ distance: '32 ft', feet: 32 });
+		await call('update_map', { id: mapId, diagonal: 'true' });
+		expect((await call('measure_distance', args)).value).toEqual({ distance: '40 ft', feet: 40 });
 	});
 
 	test('a battle map is told in feet, tokens and all', async () => {

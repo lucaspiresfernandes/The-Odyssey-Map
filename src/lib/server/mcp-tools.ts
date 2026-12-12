@@ -25,7 +25,7 @@ import { maps, markers, regions } from './schema';
 import { regionColumns, targetMap, undoable } from './world';
 import { SIDE } from './legend-draw';
 import { boxAround } from '../shared/backdrop';
-import { feetCount, milesCount, pixelsToFeet } from '../shared/grid';
+import { feetBetween, feetCount, milesBetween, milesCount, pixelsToFeet, travelTime } from '../shared/grid';
 import {
 	DIAGONALS,
 	LIMITS,
@@ -335,6 +335,24 @@ const Y: Schema = {
 	maximum: 1,
 	description: 'How far down the map: 0 is its top edge, 1 its bottom.'
 };
+const ENDPOINT: Schema = {
+	type: 'object',
+	description: 'Give either markerId or both x and y.',
+	properties: { markerId: id('a marker on this map', 'get_map'), x: X, y: Y }
+};
+
+type Endpoint = { markerId?: string; x?: number; y?: number };
+
+function pointOf(snapshot: MapSnapshot, { markerId, x, y }: Endpoint, end: string): Point {
+	if (markerId === undefined && x !== undefined && y !== undefined) return [x, y];
+	if (markerId !== undefined && x === undefined && y === undefined) {
+		const marker = snapshot.markers.find((marker) => marker.id === markerId);
+		if (!marker) fail('not_found', `The marker for ${end} is not on this map. get_map lists its markers.`);
+		return [marker.x, marker.y];
+	}
+	fail('invalid', `For ${end}, give either markerId or both x and y.`);
+}
+
 const SEEN_BY: Schema = {
 	type: 'array',
 	maxItems: LIMITS.seenBy,
@@ -517,6 +535,33 @@ export const TOOLS: Tool[] = [
 					...mapSheet(snapshot, args.area ? view : undefined)
 				})
 			];
+		}
+	},
+
+	{
+		name: 'measure_distance',
+		title: 'Measure a distance',
+		does: 'reads',
+		description:
+			'Measure between two spots on one map. Give each as {markerId} or {x, y}. On a world map with a scale, returns straight-line distance and estimated travel time. On a battle map, uses the grid and its diagonal rule. Distances use the map’s units.',
+		input: {
+			type: 'object',
+			required: ['mapId', 'from', 'to'],
+			properties: { mapId: id('the map', 'get_campaign'), from: ENDPOINT, to: ENDPOINT }
+		},
+		async run(table, args: { mapId: string; from: Endpoint; to: Endpoint }) {
+			const snapshot = snapshotOf(table, args.mapId);
+			const { map, miles, dayMiles } = snapshot;
+			const from = pointOf(snapshot, args.from, 'from');
+			const to = pointOf(snapshot, args.to, 'to');
+			const units = map.units ?? snapshot.units;
+			if (map.kind === 'battle') {
+				const feet = feetBetween(map, from, to, map.diagonal ?? snapshot.diagonal);
+				return told({ distance: feetCount(feet, units), feet });
+			}
+			if (miles === null) fail('invalid', 'This map has no scale. Ask the GM how many miles across it is.');
+			const far = milesBetween(numbersOf(snapshot), miles, from, to);
+			return told({ distance: milesCount(far, units), miles: far, travelTime: travelTime(far, dayMiles) || null });
 		}
 	},
 

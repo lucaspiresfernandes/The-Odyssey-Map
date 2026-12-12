@@ -337,6 +337,7 @@ What the assistant is given:
 | `get_campaign` | The maps and how they lead into each other, the date, the players |
 | `get_map` | Everything on one map, in words: its settings and scale, its regions, markers and notes, and on a battle map its tokens |
 | `view_map` | A picture of a map, or of a part of it for a closer look, so it can see where the coast is before it puts a harbour on it |
+| `measure_distance` | Measure between two spots on one map. Give `mapId` and specify each of `from` and `to` as `{"markerId":"..."}` or `{"x":0.25,"y":0.5}`. World maps need a scale and include estimated travel time. Battle maps use the grid’s diagonal rule. |
 | `search` | Maps, markers, notes and tokens by name, across the campaign |
 | `list_pictures` | The gallery, to pick a map image from |
 | `create_marker`, `update_marker`, `delete_marker` | Place a world marker, reword it, move it, hide or lock it, take it off the map |
