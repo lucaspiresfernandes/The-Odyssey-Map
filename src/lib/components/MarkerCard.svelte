@@ -3,6 +3,7 @@
 	import { canEditMarkerKind, canEditWorld, canRemoveMarker } from '#lib/shared/rules.ts';
 	import { imageUrl, markerType, type Marker, type Player, type Role } from '#lib/shared/types.ts';
 	import MarkerGlyph from './MarkerGlyph.svelte';
+	import MarkerPicture from './MarkerPicture.svelte';
 	import ToolButton from './ToolButton.svelte';
 
 	interface Props {
@@ -103,7 +104,16 @@
 		pinned && 'border-[#55607a]'
 	]}
 >
-	{#if picture}
+	{#if picture && pinned}
+		{#key marker.id + picture}
+			<MarkerPicture
+				{campaignId}
+				file={picture}
+				title={marker.title}
+				onerror={() => (broken = picture)}
+			/>
+		{/key}
+	{:else if picture}
 		<!-- Its picture, whole, in a place of one size: the card is as tall
 		     before it has loaded as after. -->
 		<img

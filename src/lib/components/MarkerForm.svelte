@@ -2,7 +2,6 @@
 	import {
 		LIMITS,
 		MARKER_TYPES,
-		imageUrl,
 		type GalleryItem,
 		type MarkerInput,
 		type MarkerKind,
@@ -11,6 +10,7 @@
   import { untrack } from 'svelte';
 	import Gallery from './Gallery.svelte';
 	import MarkerGlyph from './MarkerGlyph.svelte';
+	import MarkerPicture from './MarkerPicture.svelte';
 	import Modal from './Modal.svelte';
 
 	type Values = Pick<MarkerInput, 'type' | 'title' | 'description' | 'hidden' | 'locked' | 'image'>;
@@ -114,10 +114,11 @@
 				<span class="text-[13px] text-muted">Picture</span>
 				<div class="flex flex-wrap items-center gap-2">
 					{#if image}
-						<img
-							class="h-14 w-20 rounded-md border bg-night object-contain"
-							src={imageUrl(campaignId, image, 'thumb')}
-							alt=""
+						<MarkerPicture
+							{campaignId}
+							file={image}
+							title={title.trim() || 'Marker picture'}
+							compact
 						/>
 					{/if}
 					<button type="button" class="btn btn-sm" onclick={() => (picking = true)}>
