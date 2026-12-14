@@ -4,7 +4,8 @@
 // tells it what to deliver, already filtered for each role by `toLiveEvent`,
 // so nothing hidden is ever handed over to be sent to a player.
 
-import type { Broadcast, StoredEvent } from '../shared/types';
+import type { Broadcast, StoredEvent, TablePicture } from '../shared/types';
+import { refreshPresentation } from './atlas';
 import type { Db } from './db';
 import { playersOf } from './queries';
 import { knocksOf } from './seats';
@@ -54,6 +55,8 @@ export function announce(db: Db, events: StoredEvent[]): Promise<void> {
 	const players = playersOf(db, campaignId);
 	return send({
 		campaignId,
+		presentation: events.some((event) => event.entity === 'region' || event.entity === 'map')
+			? refreshPresentation(db, campaignId) : undefined,
 		events: events.map((event) => {
 			const table = toLiveEvent(db, event, 'player');
 			const said = JSON.stringify(table);
@@ -126,4 +129,8 @@ export function galleryChanged(campaignId: string): Promise<void> {
 /** Tells everyone what date it is in the world now, or with nothing, that there is none. */
 export function dated(campaignId: string, date: string): Promise<void> {
 	return send({ campaignId, events: [], date });
+}
+
+export function showToTable(campaignId: string, presentation: TablePicture | null): Promise<void> {
+	return send({ campaignId, events: [], presentation });
 }

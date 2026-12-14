@@ -46,6 +46,13 @@ export function forEyes<T extends { seenBy?: string[] }>(who: Who, thing: T): T 
 	return { ...thing, seenBy: roleOf(who) === 'gm' ? (thing.seenBy ?? []) : [] };
 }
 
+/** Called after checking region visibility. A closed map can still have a public illustration. */
+export function regionForEyes(who: Who, region: Region): Region {
+	const seen = forEyes(who, region);
+	if (roleOf(who) === 'gm' || seen.imageRevealed) return seen;
+	return { ...seen, image: null, description: '' };
+}
+
 /**
  * A marker as this person is sent it. On top of what `forEyes` keeps back,
  * a locked one is an unknown to a player: where it is and what type it is,

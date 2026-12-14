@@ -147,6 +147,10 @@ export const regions = sqliteTable(
 		seenBy: text('seen_by', { mode: 'json' }).$type<string[]>().notNull().default([]),
 		/** A closed region shows on the map, and players can't step into it yet. */
 		closed: integer('closed', { mode: 'boolean' }).notNull().default(false),
+		/** The Atlas illustration is independent of the map behind the region. */
+		image: text('image'),
+		description: text('description').notNull().default(''),
+		imageRevealed: integer('image_revealed', { mode: 'boolean' }).notNull().default(false),
 		createdAt: integer('created_at').notNull()
 	},
 	(t) => [index('regions_map').on(t.mapId)]

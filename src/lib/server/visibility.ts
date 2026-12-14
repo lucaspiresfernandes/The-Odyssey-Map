@@ -23,7 +23,7 @@ import {
 	canSeeRegion,
 	canSeeToken,
 	drawingForEyes,
-	forEyes,
+	regionForEyes,
 	markerForEyes,
 	roleOf,
 	tokenForEyes,
@@ -145,7 +145,13 @@ export function projectEvent(
 		const before = event.before as Region | null;
 		const after = event.after as Region | null;
 		if (after && canSeeRegion(who, after, fog)) {
-			return { t: 'region.upsert', region: forEyes(who, after) };
+			const region = regionForEyes(who, after);
+			// Editing a private painting or caption changes nothing for a player.
+			if (
+				roleOf(who) !== 'gm' && before && canSeeRegion(who, before, fog) &&
+				JSON.stringify(regionForEyes(who, before)) === JSON.stringify(region)
+			) return null;
+			return { t: 'region.upsert', region };
 		}
 		if (before && canSeeRegion(who, before, fog)) {
 			return {
@@ -207,7 +213,7 @@ function renamedDoor(db: Db, event: StoredEvent, who: Who): Patch | null {
 		.get();
 	if (!door || !canSeeRegion(who, door.region, door.fog)) return null;
 	if (isConcealed(db, door.region.mapId, who)) return null;
-	return { t: 'region.upsert', region: forEyes(who, door.region) };
+	return { t: 'region.upsert', region: regionForEyes(who, door.region) };
 }
 
 /**

@@ -962,7 +962,7 @@
 		const target = e.target as Element;
 		// A corner of the selected region, or the dot in the middle of one of
 		// its edges: the region is reshaped from here.
-		const corner = selectedRegion && outlines.press(selectedRegion, target, e);
+		const corner = canShape && selectedRegion && outlines.press(selectedRegion, target, e);
 		if (corner) {
 			gesture = corner;
 			return;
@@ -1309,7 +1309,7 @@
 			onnote(point[0], point[1]);
 			return;
 		}
-		selectedRegionId = region && canShape ? region.id : null;
+		selectedRegionId = region && (canShape || (region.image && !passive)) ? region.id : null;
 		// Touch has no hover, so the first tap is what names the region.
 		if (e.pointerType !== 'mouse') hoveredRegionId = region?.id ?? null;
 		lastTap = {

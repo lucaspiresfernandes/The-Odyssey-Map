@@ -19,6 +19,7 @@
 	import { movedOutline } from '#lib/client/tools/outline.ts';
 	import { UndoStack, type Step } from '#lib/client/undo.ts';
 	import AlignBar from '#lib/components/AlignBar.svelte';
+	import Atlas from '#lib/components/Atlas.svelte';
 	import BattleTools, {
 		BATTLE_TOOLS,
 		PENS,
@@ -55,6 +56,7 @@
 	import { canEditWorld } from '#lib/shared/rules.ts';
 	import {
 		DRAWING_SIZE,
+		imageUrl,
 		INK_COLORS,
 		textSizeStep,
 		FOG_BRUSH,
@@ -134,6 +136,28 @@
 	 * changes nothing.
 	 */
 	const display = $derived(data.display);
+	let atlas = $state<string | null>(null);
+	let presenting = $state(false);
+	let presentationError = $state('');
+
+	async function showToTable(id: string | null) {
+		if (presenting) return;
+		presenting = true;
+		presentationError = '';
+		try {
+			const response = await fetch(`/c/${campaignId}/atlas`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ id })
+			});
+			if (!response.ok) throw new Error((await response.json()).error);
+		} catch (error) {
+			presentationError = (error as Error).message;
+			if (atlas === null) say(presentationError, 'failure');
+		} finally {
+			presenting = false;
+		}
+	}
 	/** What everyone else looking at this map has in hand: a token, a ruler. */
 	const hands = $derived(live.hands.filter((hand) => hand.mapId === world.map.id));
 	/** The spots of this map being pointed out right now. */
@@ -574,6 +598,7 @@
 			helping = false;
 			exiting = false;
 			gallery = false;
+			atlas = null;
 			prompt = null;
 			deleting = null;
 			selectedMarkerId = null;
@@ -1206,6 +1231,7 @@
 	// read too. What is selected on the map has its keys in MapCanvas, and so
 	// has the view: it listens after this, for what is not taken here.
 	function onkeydown(e: KeyboardEvent) {
+		if (atlas !== null || (display && live.presentation)) return;
 		if (e.defaultPrevented) return;
 		const key = chord(e);
 		// A display has nothing to undo and no tools to take up. Its one key
@@ -1448,19 +1474,35 @@
      or cover some again, with a round brush or a square one, or do the whole
      map at once. They stand in a palette docked in the corner of the map,
      so their tooltips come out to the left of it. -->
-<!-- What the GM does with the region that is selected. The map floats these
-     over it, and says which side their tooltips have room on. -->
+<!-- A shortcut to the Atlas for everyone who can see the artwork, with
+     editing tools for the GM. -->
 {#snippet regionBar(region: Region, tip: 'top' | 'bottom')}
-	<RegionBar
-		{region}
-		{tip}
-		onenter={enterSelected}
-		ontoggle={closeRegion}
-		onshare={shareRegion}
-		onrename={renameRegion}
-		onmove={(region) => startPlacing({ region })}
-		ondelete={(region) => (deleting = region)}
-	/>
+	<div class="flex flex-col items-center gap-1">
+		<button
+			class="flex max-w-[240px] items-center gap-2 rounded-lg border bg-panel/95 px-2 py-1 text-sm text-cream shadow-pop hover:border-accent"
+			onclick={() => (atlas = region.id)}
+			aria-label="View {region.name} in the Atlas"
+		>
+			{#if region.image}
+				<img class="h-10 w-16 rounded object-cover" src={imageUrl(campaignId, region.image, 'thumb')} alt="" />
+				<span class="truncate">View in Atlas</span>
+			{:else}
+				Add Atlas artwork
+			{/if}
+		</button>
+		{#if isGm}
+			<RegionBar
+				{region}
+				{tip}
+				onenter={enterSelected}
+				ontoggle={closeRegion}
+				onshare={shareRegion}
+				onrename={renameRegion}
+				onmove={(region) => startPlacing({ region })}
+				ondelete={(region) => (deleting = region)}
+			/>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet fogTools()}
@@ -1489,12 +1531,22 @@
 		onseats={() => (seating = true)}
 		onexit={() => (exiting = true)}
 		onfind={() => (finding = true)}
+		onatlas={() => {
+			presentationError = '';
+			atlas = selectedRegion?.id ?? live.presentation?.id ?? '';
+		}}
 		onhelp={() => (helping = true)}
 		ongallery={() => (gallery = 'map')}
 		oninvite={() => (inviting = true)}
 	/>
 
-	<div class="flex min-h-0 flex-1">
+	{#if isGm && !display && live.presentation && atlas === null}
+		<div class="flex items-center justify-center gap-3 border-b bg-panel px-3 py-1 text-sm">
+			<span class="truncate text-accent" role="status">Showing {live.presentation.name} to the table</span>
+			<button class="btn btn-sm shrink-0" disabled={presenting} onclick={() => showToTable(null)}>Stop showing</button>
+		</div>
+	{/if}
+	<div class="flex min-h-0 flex-1" inert={display && !!live.presentation}>
 		<main class="relative min-w-0 flex-1">
 			<MapCanvas
 				bind:this={canvas}
@@ -1550,7 +1602,7 @@
 				}}
 				onenter={enter}
 				onreshape={(region, points) => run({ t: 'region.update', id: region.id, points })}
-				regionBar={isGm && !display ? regionBar : undefined}
+				regionBar={!display ? regionBar : undefined}
 				onedit={(marker) => (form = { mode: 'edit', marker })}
 				onmove={(marker) => startPlacing({ move: marker })}
 				ondelete={deleteMarker}
@@ -1793,6 +1845,34 @@
 		onsubmit={(grid, cellFeet) => run({ t: 'map.update', id: world.map.id, grid, cellFeet })}
 		onalign={startAligning}
 		onclose={() => (setup = false)}
+	/>
+{/if}
+
+{#if display && live.presentation}
+	{@const picture = live.presentation}
+	<div class="fixed inset-0 z-[100] grid place-items-center overflow-hidden bg-black">
+		{#key picture.image}
+			<img class="absolute size-full object-cover opacity-35 blur-2xl" src={imageUrl(campaignId, picture.image, 'thumb')} alt="" />
+			<img class="relative size-full min-h-0 object-contain" src={imageUrl(campaignId, picture.image)} alt={picture.name} />
+		{/key}
+		<h1 class="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 to-transparent px-5 pt-[12vh] pb-[7vh] text-center font-serif text-[clamp(2rem,6vw,8rem)] leading-tight text-cream text-shadow-map wrap-anywhere">
+			{picture.name}
+		</h1>
+	</div>
+{/if}
+
+{#if atlas !== null && !display}
+	<Atlas
+		{campaignId}
+		{isGm}
+		here={world.map.id}
+		initial={atlas}
+		{mapUrl}
+		{presenting}
+		{presentationError}
+		onshow={showToTable}
+		onsave={run}
+		onclose={() => (atlas = null)}
 	/>
 {/if}
 

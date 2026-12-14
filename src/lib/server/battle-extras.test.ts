@@ -269,6 +269,9 @@ describe('a campaign in one file', () => {
 		perform(db, gm, { t: 'map.update', id: mapId, image: chart.file, miles: 600 });
 		const crypt = draw('The Crypt', mapId, { hidden: true });
 		const tomb = draw('The Tomb', mapId, { closed: true });
+		perform(db, gm, {
+			t: 'region.update', id: tomb.id, image: chart.file, description: 'Old stones', imageRevealed: true
+		});
 		perform(db, gm, { t: 'region.update', id: crypt.id, seenBy: [player.userId] });
 		perform(db, gm, { t: 'marker.create', mapId, kind: 'world', title: 'The cache', x: 0.5, y: 0.5, hidden: true });
 		perform(db, player, { t: 'marker.create', mapId, kind: 'player', title: 'Our camp', x: 0.6, y: 0.6 });
@@ -294,6 +297,9 @@ describe('a campaign in one file', () => {
 		const root = getMapSnapshot(db, copy.id, copy.rootMapId, 'gm')!;
 		expect(root.map).toMatchObject({ name: 'The Sunless Reach', miles: 600, width: 40, height: 30 });
 		expect(root.map.imageFile).not.toBe(chart.file);
+		expect(root.regions.find((region) => region.name === 'The Tomb')).toMatchObject({
+			image: root.map.imageFile, description: 'Old stones', imageRevealed: true, closed: true
+		});
 		expect(await storage.has(uploadKey(root.map.imageFile!))).toBe(true);
 		// Secrets with players stay behind: they were that table's.
 		expect(root.regions.map((r) => [r.name, r.hidden, r.closed, r.seenBy, r.kind])).toEqual([

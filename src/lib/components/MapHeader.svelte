@@ -21,6 +21,7 @@
 		onseats: () => void;
 		onexit: () => void;
 		onfind: () => void;
+		onatlas: () => void;
 		onhelp: () => void;
 		ongallery: () => void;
 		oninvite: () => void;
@@ -37,6 +38,7 @@
 		onseats,
 		onexit,
 		onfind,
+		onatlas,
 		onhelp,
 		ongallery,
 		oninvite
@@ -83,10 +85,16 @@
 	</div>
 
 	<!-- ml-auto keeps these on the right when a narrow screen wraps them onto a row of their own. -->
-	<div class="ml-auto flex shrink-0 items-center gap-2">
+	<div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
 		{#if offline}
 			<span class="text-xs text-[#e8b85a]" role="status">Reconnecting…</span>
 		{/if}
+		<button class="btn btn-sm" onclick={onatlas} aria-haspopup="dialog">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true" class="size-4 text-accent">
+				<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" />
+			</svg>
+			Atlas
+		</button>
 		<!-- Nothing of the finder is on screen but this, until it is asked for. -->
 		<ToolButton
 			small

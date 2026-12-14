@@ -524,6 +524,16 @@ describe('gallery pictures', () => {
 		expect(listGallery(db, table.actor)).toMatchObject([{ file: art.file, hidden: true }]);
 		const map = await call('update_map', { id: mapId, image: art.file });
 		expect(map.value.map.image).toBe(art.file);
+		const { value: coast } = await call('create_region', {
+			mapId, name: 'Old port', closed: true, points: [[0, 0], [0.5, 0], [0.5, 0.5]]
+		});
+		const illustrated = await call('update_region', {
+			id: coast.region.id, image: art.file, description: 'Tidal flats', imageRevealed: true
+		});
+		expect(illustrated.value.region).toMatchObject({
+			image: art.file, description: 'Tidal flats', imageRevealed: true, closed: true
+		});
+		expect((await call('update_region', { id: coast.region.id, image: null })).value.region.imageRevealed).toBe(false);
 		const { value: made } = await call('create_marker', {
 			mapId, title: 'Port', x: 0.2, y: 0.3, image: art.file
 		});

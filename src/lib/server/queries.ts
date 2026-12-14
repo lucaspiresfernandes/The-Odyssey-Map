@@ -13,7 +13,7 @@ import {
 	canSeeRegion,
 	canSeeToken,
 	drawingForEyes,
-	forEyes,
+	regionForEyes,
 	markerForEyes,
 	tokenForEyes,
 	roleOf,
@@ -93,7 +93,7 @@ export function regionsOn(db: Db, map: Pick<MapInfo, 'id' | 'fog'>, who: Who): R
 		.orderBy(regions.createdAt)
 		.all()
 		.filter((region) => canSeeRegion(who, region, map.fog))
-		.map((region) => forEyes(who, region));
+		.map((region) => regionForEyes(who, region));
 }
 
 /**

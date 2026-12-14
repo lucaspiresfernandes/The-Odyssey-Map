@@ -14,6 +14,7 @@
 
 import { and, eq, isNull } from 'drizzle-orm';
 import { dateOf } from './campaigns';
+import { within } from './atlas';
 import { listGallery } from './gallery';
 import { fail } from './inputs';
 import { numbersOf, pictureOf } from './legend';
@@ -63,7 +64,7 @@ export const INSTRUCTIONS = (campaign: string) =>
 		'- Start with get_campaign for the maps and their ids, then get_map for what is on one.',
 		'- Before placing anything by what the map shows (a coast, a road, a mountain), look at it with view_map. Its picture has a lettered grid to read positions from, and its `area` gives a closer look at a part of a big map.',
 		'- hidden: to the players it is not there. locked (a marker): the players see its type and none of what it says. closed (a region): the players see it and can’t step in. When the GM has not said, leave new things in plain sight.',
-		'- Use upload_picture or list_pictures to get a gallery file for update_map, create_marker or update_marker.',
+		'- Use upload_picture or list_pictures to get a gallery file. Use update_region for Atlas artwork, update_map for map backgrounds, create_marker or update_marker for marker pictures. New Atlas artwork starts private.',
 		'- Use the returned `undo` numbers to take changes back. Uploads stay in the gallery even after undoing an assignment.',
 		'- Tokens, drawings, the fog and the turn order are the GM’s to work in the app, and so is deleting a region, which takes the maps behind it along for good.'
 	].join('\n');
@@ -104,6 +105,9 @@ function regionOut(region: Region) {
 		points: region.points.map(([x, y]) => [fine(x), fine(y)]),
 		hidden: region.hidden,
 		closed: region.closed,
+		image: region.image,
+		description: region.description,
+		imageRevealed: region.imageRevealed,
 		...shared(region.seenBy)
 	};
 }
@@ -151,19 +155,6 @@ function mapOut(snapshot: MapSnapshot) {
 				}
 			: { cellFeet: map.cellFeet, grid: map.grid, sight: map.sight, inEffect })
 	};
-}
-
-/** Whether a spot is inside an outline. */
-function within(points: Point[], [x, y]: Point): boolean {
-	let inside = false;
-	for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-		const a = points[i];
-		const b = points[j];
-		if (a[1] > y !== b[1] > y && x < a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])) {
-			inside = !inside;
-		}
-	}
-	return inside;
 }
 
 const percent = (part: number) => `${(part * 100).toFixed(1)}%`;
@@ -636,7 +627,7 @@ export const TOOLS: Tool[] = [
 		title: 'Upload a gallery picture',
 		does: 'adds',
 		description:
-			'Adds a PNG, JPEG, WebP, GIF or AVIF to the campaign gallery, hidden from players. If ready is false, check list_pictures until the file appears in pictures. Pass file as image to update_map, create_marker or update_marker. Gallery uploads cannot be undone.',
+			'Adds a PNG, JPEG, WebP, GIF or AVIF to the campaign gallery, hidden from players. If ready is false, check list_pictures until the file appears in pictures. Pass file as image to update_region, update_map, create_marker or update_marker. Gallery uploads cannot be undone.',
 		input: {
 			type: 'object',
 			required: ['name', 'data'],
@@ -762,7 +753,7 @@ export const TOOLS: Tool[] = [
 		title: 'Change a region',
 		does: 'changes',
 		description:
-			'Changes a region: its name, which is also the name of the map behind it, its outline, or who sees it and who may step in. Give only what is to change. Reshaping one whose map has no image of its own slides the picture under what is already placed in there, so shape a region before filling its map.',
+			'Changes a region’s Atlas painting, caption, name, outline, visibility or map access. The name also names its map. Atlas artwork is separate from the map background. Give only what is to change. Reshaping a region whose map borrows its background slides the picture under existing markers.',
 		input: {
 			type: 'object',
 			required: ['id'],
@@ -778,12 +769,15 @@ export const TOOLS: Tool[] = [
 					type: 'boolean',
 					description: 'Closed: the players see it and can’t step in. False opens it.'
 				},
+				image: { type: 'string', nullable: true, maxLength: 80, description: 'Atlas painting from the gallery by file name, or null to remove. A new painting starts private.' },
+				description: { type: 'string', maxLength: LIMITS.regionDescription, description: 'Short Atlas caption.' },
+				imageRevealed: { type: 'boolean', description: 'Show the painting and caption to those who see the region, even when closed. Does not open its map.' },
 				seenBy: SEEN_BY
 			}
 		},
 		async run(
 			table,
-			args: { id: string; name?: string; points?: Point[]; hidden?: boolean; closed?: boolean; seenBy?: string[] }
+			args: Omit<Extract<Command, { t: 'region.update' }>, 't'> & { name?: string }
 		) {
 			const { id, name, ...shape } = args;
 			const before = regionOf(table, id);

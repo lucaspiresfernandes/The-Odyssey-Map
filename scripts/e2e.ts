@@ -878,6 +878,48 @@ async function run() {
 		`status ${hold.status}`
 	);
 
+	// A landscape can be public even while the map behind its region stays closed.
+	const atlasPath = `/c/${campaign}/atlas`;
+	const atlas = async (who: Visitor) => (await who.request(atlasPath)).json();
+	const present = (who: Visitor, id: string | null) => who.request(atlasPath, {
+		method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id })
+	});
+	const portrait = await gm.command(campaign, {
+		t: 'region.create', mapId, name: 'High Moor', closed: true,
+		points: [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]]
+	});
+	const moor = portrait.body.events.find((event: any) => event.patch.region).patch.region;
+	const illustrate = (changes: object) => gm.command(campaign, { t: 'region.update', id: moor.id, ...changes });
+	await illustrate({ image: lich.file, description: 'Above the clouds' });
+	check('unrevealed Atlas art stays with the GM',
+		JSON.stringify(await atlas(gm)).includes(lich.file) && !JSON.stringify(await atlas(player)).includes(lich.file) &&
+		(await present(gm, moor.id)).status === 409 && (await player.request(lichPath)).status === 404);
+	await illustrate({ imageRevealed: true });
+	check('a revealed landscape opens independently of the map',
+		(await atlas(player)).some((page: any) => page.image === lich.file && page.closed) &&
+		(await player.request(lichPath)).status === 200 &&
+		(await player.request(`/c/${campaign}/m/${moor.targetMapId}`)).status !== 200);
+	check('only the GM can present or dismiss the landscape',
+		(await present(player, moor.id)).status === 403 && (await present(player, null)).status === 403 &&
+		(await present(gm, moor.id)).status === 200);
+	await pause(200);
+	const lastPicture = () => displaySocket.messages.findLast((message) => message.t === 'presentation')?.picture;
+	check('the display shows the region without interrupting a player',
+		lastPicture()?.image === lich.file && !playerSocket.messages.some((message) => message.t === 'presentation'));
+	const lateDisplay = player.connect(campaign, app, true);
+	await lateDisplay.opened;
+	await pause(150);
+	check('a display connecting mid-presentation sees the same picture', lateDisplay.messages[0]?.presentation?.id === moor.id);
+	lateDisplay.ws.close();
+	await present(gm, null);
+	await pause(150);
+	check('the GM can return to the same map', lastPicture() === null);
+	await present(gm, moor.id);
+	await illustrate({ hidden: true });
+	await pause(150);
+	check('hiding the region ends the presentation and revokes the file',
+		lastPicture() === null && (await player.request(lichPath)).status === 404 && (await present(gm, moor.id)).status === 409);
+	await gm.command(campaign, { t: 'region.delete', id: moor.id });
 	displaySocket.ws.close();
 
 	// What some players are let in on and the rest are not: the app says what

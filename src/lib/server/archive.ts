@@ -487,6 +487,7 @@ function build(
 			tx.insert(members).values({ campaignId, userId: owner.id, role: 'gm', joinedAt: now }).run();
 
 			for (const region of regionRows) {
+				const image = typeof region.image === 'string' ? pictures.get(region.image)?.file ?? null : null;
 				tx.insert(regions)
 					.values({
 						id: newId(),
@@ -495,6 +496,9 @@ function build(
 						points: points(region.points, 3, LIMITS.regionPoints),
 						hidden: flag(region.hidden),
 						closed: flag(region.closed),
+						image,
+						description: text(region.description ?? '', LIMITS.regionDescription, false),
+						imageRevealed: !!image && flag(region.imageRevealed),
 						createdAt: time(region.createdAt)
 					})
 					.run();

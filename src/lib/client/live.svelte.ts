@@ -26,6 +26,7 @@ import type {
 	PingSpot,
 	Presence,
 	Role,
+	TablePicture,
 	SeatResponse,
 	ServerMessage
 } from '#lib/shared/types.ts';
@@ -96,6 +97,7 @@ export class Live {
 	 * until then.
 	 */
 	date = $state<string | null>(null);
+	presentation = $state.raw<TablePicture | null>(null);
 	/**
 	 * How many times the server has said the gallery changed: a picture was
 	 * added, revealed, hidden or taken out. Whoever shows any of the gallery
@@ -154,6 +156,7 @@ export class Live {
 	/** A socket is gone: so is what came over it, and what was waiting on it. */
 	#dropped() {
 		this.hands = [];
+		this.presentation = null;
 		for (const [id, pending] of this.#pending) {
 			clearTimeout(pending.timer);
 			pending.reject(new Error('The connection dropped. Check the map and try again.'));
@@ -223,6 +226,7 @@ export class Live {
 				this.hands = message.hands;
 				this.knocks = message.knocks ?? [];
 				this.date = message.date ?? null;
+				this.presentation = message.presentation ?? null;
 				this.#me = { ...message.user, role: message.role };
 				// A new connection is a new hand to everyone else.
 				this.#toldSpot = null;
@@ -257,6 +261,9 @@ export class Live {
 				break;
 			case 'gallery':
 				this.gallery++;
+				break;
+			case 'presentation':
+				this.presentation = message.picture;
 				break;
 			case 'bye':
 				// The GM has taken this seat away. There is nothing to come back

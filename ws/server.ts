@@ -39,6 +39,7 @@ import {
 	type PingSpot,
 	type Presence,
 	type Role,
+	type TablePicture,
 	type ServerMessage
 } from '#lib/shared/types.ts';
 
@@ -96,6 +97,7 @@ interface Connection {
 	knocks: Knock[];
 	/** The date the app said it was in the world then. */
 	date: string;
+	presentation?: TablePicture | null;
 	/** When that was. */
 	identifiedAt: number;
 	/** What this browser last said it had in hand, for people who connect later. */
@@ -122,6 +124,7 @@ const knocking = new Map<string, { knocks: Knock[]; at: number }>();
 
 /** The date in the world per campaign, and when the app last said so through here. */
 const dates = new Map<string, { date: string; at: number }>();
+const presentations = new Map<string, { picture: TablePicture | null; at: number }>();
 
 /**
  * Who a socket is among the players, by user id, or null for the GM and for
@@ -404,8 +407,14 @@ async function publish(request: Request): Promise<Response> {
 	if (request.method !== 'POST' || request.headers.get('authorization') !== `Bearer ${SECRET}`) {
 		return new Response('Forbidden', { status: 403 });
 	}
-	const { campaignId, events, knocks, date, seats, gallery } = (await request.json()) as Broadcast;
+	const { campaignId, events, knocks, date, seats, gallery, presentation } = (await request.json()) as Broadcast;
 	const room = rooms.get(campaignId) ?? [];
+	if (presentation !== undefined) {
+		presentations.set(campaignId, { picture: presentation, at: Date.now() });
+		for (const ws of room) {
+			if (ws.data.display || ws.data.role === 'gm') send(ws, { t: 'presentation', picture: presentation });
+		}
+	}
 	// Seats the GM has changed. A player who was renamed is called the new
 	// name from here on, by everyone who is told who is at the table. One
 	// whose seat was taken away is told so and hung up on: the app would
@@ -515,6 +524,7 @@ const server = Bun.serve({
 			queue: Promise.resolve(),
 			knocks: identity.role === 'gm' ? (identity.knocks ?? []) : [],
 			date: identity.date ?? '',
+			presentation: identity.presentation,
 			identifiedAt: asked,
 			hand: null,
 			handAt: 0,
@@ -539,8 +549,12 @@ const server = Bun.serve({
 
 			const asking = knocking.get(campaignId);
 			const dated = dates.get(campaignId);
+			const shown = presentations.get(campaignId);
 			send(ws, {
 				t: 'hello',
+				presentation: role === 'gm' || ws.data.display
+					? shown && shown.at >= ws.data.identifiedAt ? shown.picture : ws.data.presentation
+					: undefined,
 				user,
 				role,
 				// Anything delivered between the app identifying this browser

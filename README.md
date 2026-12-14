@@ -133,6 +133,32 @@ be made again is the database, `data/odyssey.db`, and the pictures as they were 
   they made stays on the maps. **Invite players** at the bottom goes on to the invite,
   once a seat is free.
 
+### Atlas
+
+Open **Atlas** in the map header to browse the campaign by landscape. Use the
+arrows or pick a region by name. Select a region on the map to open its page
+directly. Double-clicking still enters the map behind it. **Back to map**
+returns to the same view. **View region map** travels to the selected place.
+
+As GM, choose **Add artwork**, pick or upload a picture in the gallery, and
+write an optional caption. A new or replacement picture starts private.
+**Reveal artwork** shares the painting and caption with everyone who can see
+the region, even if its map is closed. **Hide artwork** takes the page out of
+their Atlas. Neither action changes the map image, the gallery listing or
+access to the map. A file used elsewhere can still be visible there.
+
+The page includes landmarks inside the outline and, for those who can enter,
+the world markers on the map behind it. Players only see places they can see
+on the map, and locked markers stay out of their Atlas.
+
+Open **Display** on a second screen. In the Atlas, **Show to table** fills
+the campaign's table displays with the painting and region name while
+everyone keeps control of their own map. The artwork must be revealed and
+the region visible to the whole table. **Stop showing** in the Atlas or
+above the GM's map brings the displays back to their previous view.
+Hiding the artwork or cutting off public access also ends the presentation.
+The presentation lasts only for the running server session.
+
 ### At the table
 
 These are for running the session, not for building the world. The ping, the dice and
@@ -342,7 +368,7 @@ What the assistant is given:
 | `upload_picture` | Add a picture to the campaign gallery |
 | `list_pictures` | Find pictures for maps and markers and check pending uploads |
 | `create_marker`, `update_marker`, `delete_marker` | Place a world marker, reword it, move it, hide or lock it, take it off the map |
-| `create_region`, `update_region` | Draw a region, which makes the map behind it; rename, reshape, hide or close it |
+| `create_region`, `update_region` | Draw, rename, reshape, hide or close a region. Set its Atlas `image`, `description` and `imageRevealed` with `update_region` |
 | `update_map` | A map's name, image and scale, and on a battle map its grid |
 | `set_date` | The date in the world |
 | `undo` | Take back changes to the world |
@@ -448,9 +474,9 @@ player keeps up to twelve, and they add no map images.
 A picture you reveal, hide, add or take out is in everyone's dock the moment you do:
 nobody reloads anything.
 
-A hidden picture is, to a player, not in the gallery. They can load it only where you
-have put it in front of them: as the image of a map they can open, or on a token they
-can see. Hiding a picture again leaves it on the tokens that already wear it.
+A player can still load a picture hidden in the gallery if it appears on a map they
+can open, on a visible token or unlocked marker, or in a revealed Atlas entry they
+can see. Hiding it in the gallery leaves those uses in place.
 
 ### Map images
 
@@ -895,7 +921,8 @@ A hidden region works the same way, and takes its map with it: players can't ope
 behind it or any map further inside, can't load its image, and hear nothing of what happens
 in there. A player who is inside when the GM hides it is walked back out. A closed region
 keeps its map from them the same way, and so does a region that the fog of a world map
-still covers. Only the region itself, and its name, stay in sight.
+still covers. A visible closed region keeps its name and any revealed Atlas artwork.
+Fog covering the region itself hides both.
 
 What is hidden from the table and shown to some players is filtered per person, not per
 role: the page a player loads, the events their browser receives and what they can act

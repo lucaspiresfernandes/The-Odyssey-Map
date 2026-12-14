@@ -398,7 +398,7 @@
 	     region is off screen or a corner of it is in hand. For a moment after
 	     the region is selected they let the pointer through, so the second
 	     click of a double click reaches the region under them. -->
-	{#if regionBar && canShape && selectedRegion && tool === 'pan'}
+	{#if regionBar && selectedRegion && (canShape || selectedRegion.image) && tool === 'pan'}
 		<div
 			class={[
 				'absolute',

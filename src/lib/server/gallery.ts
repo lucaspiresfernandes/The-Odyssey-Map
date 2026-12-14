@@ -5,7 +5,7 @@
 //
 // A hidden picture is, to a player, not in the gallery. They are shown it
 // only where the GM has put it in front of them: under a map they can
-// open, or on a token they can see.
+// open, on a visible token or marker, or in a revealed Atlas entry.
 //
 // What is in the gallery is not part of the world's history. Adding a
 // picture, renaming it and taking it out are not events, and there is no
@@ -18,7 +18,7 @@
 import { and, count, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from './db';
 import { newId } from './ids';
-import { encounters, gallery, maps, markers, tokens } from './schema';
+import { encounters, gallery, maps, markers, regions, tokens } from './schema';
 import {
 	ActionError,
 	asOutline,
@@ -28,7 +28,7 @@ import {
 	wornByOwn,
 	type Actor
 } from './world';
-import { canEditWorld, canSeeMarker, canSeeToken, roleOf, type Who } from '../shared/rules';
+import { canEditWorld, canSeeMarker, canSeeRegion, canSeeToken, roleOf, type Who } from '../shared/rules';
 import { LIMITS, type GalleryItem, type GalleryKind } from '../shared/types';
 
 const itemColumns = {
@@ -210,20 +210,21 @@ export function presetInGallery(
 
 /**
  * True while a map shows this picture, a token wears it, the card of a
- * marker shows it, or an encounter has a token that wears it: one of those
+ * marker shows it, a region uses it, or an encounter has a token that wears it: one of those
  * that was deleted may come back.
  */
 function inUse(db: Db, file: string): boolean {
 	const map = db.select({ id: maps.id }).from(maps).where(eq(maps.imageFile, file)).get();
 	const token = db.select({ id: tokens.id }).from(tokens).where(eq(tokens.image, file)).get();
 	const marker = db.select({ id: markers.id }).from(markers).where(eq(markers.image, file)).get();
+	const region = db.select({ id: regions.id }).from(regions).where(eq(regions.image, file)).get();
 	// An encounter keeps the pictures of its tokens, for when it is put down.
 	const encounter = db
 		.select({ id: encounters.id })
 		.from(encounters)
 		.where(sql`instr(${encounters.tokens}, ${JSON.stringify(file)}) > 0`)
 		.get();
-	return Boolean(map || token || marker || encounter);
+	return Boolean(map || token || marker || region || encounter);
 }
 
 /**
@@ -269,7 +270,8 @@ export function removeFromGallery(db: Db, actor: Actor, id: string): string[] {
  * any of them. A player may load the ones the GM has revealed in the
  * gallery, and whatever is in front of them: the image of a map they can
  * open, the picture on a token they can see, and the one on the card of a
- * marker they can see, unless that marker is locked.
+ * marker they can see, unless that marker is locked. Also the artwork of a
+ * visible region whose Atlas page the GM has revealed.
  */
 export function canLoadImage(db: Db, campaignId: string, who: Who, file: string): boolean {
 	const kept = db
@@ -319,9 +321,17 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 		.all()
 		// A locked one shows them only its type, and keeps its picture.
 		.filter((marker) => !marker.locked && canSeeMarker(who, marker, marker.fog));
+	// Artwork belongs to the region on the parent map, so closing the child doesn't hide it.
+	const illustrated = db
+		.select({ id: maps.id, fog: maps.fog, hidden: regions.hidden, seenBy: regions.seenBy, points: regions.points })
+		.from(regions)
+		.innerJoin(maps, eq(maps.id, regions.mapId))
+		.where(and(eq(maps.campaignId, campaignId), eq(regions.image, file), eq(regions.imageRevealed, true)))
+		.all()
+		.filter((region) => canSeeRegion(who, region, region.fog));
 	// A map someone is kept out of keeps its picture from them, and those of what is on it.
 	const open = new Map<string, boolean>();
-	return [...shown, ...worn, ...carried].some((map) => {
+	return [...shown, ...worn, ...carried, ...illustrated].some((map) => {
 		if (!open.has(map.id)) open.set(map.id, !isConcealed(db, map.id, who));
 		return open.get(map.id);
 	});

@@ -3,6 +3,7 @@
 
 import { type RequestHandler } from '@sveltejs/kit';
 import { getDb } from '#lib/server/db.ts';
+import { presentation } from '#lib/server/atlas.ts';
 import { knocksOf } from '#lib/server/seats.ts';
 import { requireMemberApi } from '#lib/server/session.ts';
 import { latestSeq } from '#lib/server/world.ts';
@@ -16,6 +17,7 @@ export const GET: RequestHandler = (event) => {
 	const identity: LiveIdentity = {
 		user: { id: user.id, name: user.name },
 		role: display ? 'player' : campaign.role,
+		presentation: display || campaign.role === 'gm' ? presentation(campaign.id) : undefined,
 		seq: latestSeq(getDb(), campaign.id),
 		// Who is asking for a seat is the GM's to know, and to answer.
 		knocks: !display && campaign.role === 'gm' ? knocksOf(getDb(), campaign.id) : [],

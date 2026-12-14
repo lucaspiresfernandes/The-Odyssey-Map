@@ -122,6 +122,23 @@ export interface Region {
    * they can't step into it until the GM opens it.
    */
   closed: boolean;
+  /** Atlas artwork and caption. The map behind the region keeps its own image. */
+  image: string | null;
+  description: string;
+  imageRevealed: boolean;
+}
+
+export interface AtlasEntry extends Pick<Region, "id" | "mapId" | "targetMapId" | "name" | "image" | "description" | "imageRevealed" | "closed"> {
+  path: string[];
+  /** The region itself is in sight of the whole table. */
+  public: boolean;
+  places: Pick<Marker, "id" | "title" | "description" | "image">[];
+}
+
+export interface TablePicture {
+  id: string;
+  name: string;
+  image: string;
 }
 
 /**
@@ -968,6 +985,9 @@ export type Command =
   | {
       t: "region.update";
       id: string;
+      image?: string | null;
+      description?: string;
+      imageRevealed?: boolean;
       points?: Point[];
       hidden?: boolean;
       seenBy?: string[];
@@ -1243,6 +1263,7 @@ export type ServerMessage =
       hands: Hand[];
       /** For the GM: who is asking for a seat. */
       knocks: Knock[];
+      presentation?: TablePicture | null;
       /** The date it is in the world, as the GM wrote it. Empty for none. */
       date: string;
     }
@@ -1257,6 +1278,7 @@ export type ServerMessage =
   | { t: "roll"; roll: Roll }
   /** The GM has said what date it is in the world, or with nothing, that there is none. */
   | { t: "date"; date: string }
+  | { t: "presentation"; picture: TablePicture | null }
   /** The GM has taken this browser's seat away: it is no longer at the table. */
   | { t: "bye" }
   /**
@@ -1288,6 +1310,7 @@ export interface CommandResponse {
 
 /** Who a session belongs to in a campaign, and the newest event the app has for it. */
 export interface LiveIdentity {
+  presentation?: TablePicture | null;
   user: { id: string; name: string };
   role: Role;
   seq: number;
@@ -1325,11 +1348,14 @@ export interface Broadcast {
   seats?: { id: string; name: string | null }[];
   /** The gallery has changed: every browser at the table is told to read it again. */
   gallery?: true;
+  /** Only GM and display sockets receive this. Null returns to the map. */
+  presentation?: TablePicture | null;
 }
 
 export const LIMITS = {
   title: 120,
   description: 4000,
+  regionDescription: 400,
   name: 80,
   /** The date in the world, which is whatever the GM writes. */
   date: 80,

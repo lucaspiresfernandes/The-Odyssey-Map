@@ -146,6 +146,9 @@ export const regionColumns = {
 	name: targetMap.name,
 	kind: targetMap.kind,
 	points: regions.points,
+	image: regions.image,
+	description: regions.description,
+	imageRevealed: regions.imageRevealed,
 	hidden: regions.hidden,
 	seenBy: regions.seenBy,
 	closed: regions.closed
@@ -1222,7 +1225,7 @@ function updateRegion(
 	db: Db,
 	actor: Actor,
 	id: string,
-	changes: { points?: unknown; hidden?: unknown; seenBy?: unknown; closed?: unknown }
+	changes: Partial<Record<'points' | 'hidden' | 'seenBy' | 'closed' | 'image' | 'description' | 'imageRevealed', unknown>>
 ): StoredEvent[] {
 	requireWorldEdit(actor);
 	const before = findRegion(db, actor, id);
@@ -1232,13 +1235,29 @@ function updateRegion(
 	if (changes.hidden !== undefined) after.hidden = asBool(changes.hidden);
 	if (changes.seenBy !== undefined) after.seenBy = asSeenBy(db, actor, changes.seenBy);
 	if (changes.closed !== undefined) after.closed = asBool(changes.closed);
+	if (changes.image !== undefined) {
+		after.image = changes.image === null ? null : asImageFile(changes.image);
+		if (after.image !== before.image) {
+			if (after.image) findPicture(db, actor, after.image, null);
+			// A replacement starts private, even on a previously illustrated region.
+			after.imageRevealed = false;
+		}
+	}
+	if (changes.description !== undefined) {
+		after.description = asText(changes.description, 'The caption', LIMITS.regionDescription, false);
+	}
+	if (changes.imageRevealed !== undefined) after.imageRevealed = asBool(changes.imageRevealed);
+	if (after.imageRevealed && !after.image) fail('invalid', 'Choose an Atlas picture first.');
 	// Revealed to everyone, it is a secret with nobody.
 	if (!after.hidden) after.seenBy = [];
 	if (
 		samePoints(before.points, after.points) &&
 		before.hidden === after.hidden &&
 		sameList(before.seenBy, after.seenBy) &&
-		before.closed === after.closed
+		before.closed === after.closed &&
+		before.image === after.image &&
+		before.description === after.description &&
+		before.imageRevealed === after.imageRevealed
 	) {
 		return [];
 	}
@@ -1247,7 +1266,10 @@ function updateRegion(
 			points: after.points,
 			hidden: after.hidden,
 			seenBy: after.seenBy,
-			closed: after.closed
+			closed: after.closed,
+			image: after.image,
+			description: after.description,
+			imageRevealed: after.imageRevealed
 		})
 		.where(eq(regions.id, id))
 		.run();
@@ -1772,7 +1794,8 @@ function revert(db: Db, actor: Actor, rawSeq: unknown): StoredEvent[] {
 		if (event.action === 'create' || event.action === 'restore') {
 			// Deleting is for good, so undo only does it to a region with
 			// nothing to lose: one whose map is still as empty as it was made.
-			if (!isBlank(db, findRegion(db, actor, id).targetMapId)) {
+			const region = findRegion(db, actor, id);
+			if (region.image || region.description || !isBlank(db, region.targetMapId)) {
 				fail('conflict', "That region isn't empty any more. Delete it from the bar under the map.");
 			}
 			return deleteRegion(db, actor, id);
@@ -1784,11 +1807,18 @@ function revert(db: Db, actor: Actor, rawSeq: unknown): StoredEvent[] {
 		const after = event.after as Region;
 		const hid = Boolean(before.hidden) !== Boolean(after.hidden);
 		const shut = Boolean(before.closed) !== Boolean(after.closed);
+		if (before.imageRevealed !== after.imageRevealed && findRegion(db, actor, id).image !== after.image) {
+			fail('conflict', 'The Atlas artwork has changed since then.');
+		}
 		return updateRegion(db, actor, id, {
 			points: samePoints(before.points, after.points) ? undefined : before.points,
 			hidden: hid ? Boolean(before.hidden) : undefined,
 			seenBy: sameList(before.seenBy, after.seenBy) ? undefined : (before.seenBy ?? []),
-			closed: shut ? Boolean(before.closed) : undefined
+			closed: shut ? Boolean(before.closed) : undefined,
+			image: before.image !== after.image ? before.image ?? null : undefined,
+			description: before.description !== after.description ? before.description ?? '' : undefined,
+			imageRevealed: before.imageRevealed !== after.imageRevealed || before.image !== after.image
+				? Boolean(before.imageRevealed) : undefined
 		});
 	}
 
