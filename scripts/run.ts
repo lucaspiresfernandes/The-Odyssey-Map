@@ -27,6 +27,7 @@ const bun = process.execPath;
 
 const env = {
 	...process.env,
+	PERF_LOG: process.env.PERF_LOG ?? (mode === 'start' ? '1' : '0'),
 	HOST: host,
 	WS_HOST: host,
 	PORT: appPort,

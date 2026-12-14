@@ -5,7 +5,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from './db';
 import { drawings, maps, markers, members, regions, tokens, users } from './schema';
 import { boxAround, boxWithin, partOf } from '../shared/backdrop';
-import { sightOf } from '../shared/fog';
+import { sightOf, type Sight } from '../shared/fog';
 import {
 	canEnterRegion,
 	canSeeDrawing,
@@ -48,23 +48,38 @@ import {
 	tokenColumns
 } from './world';
 
+export function tokenRows(db: Db, mapId: string) {
+	return db
+		.select(tokenColumns)
+		.from(tokens)
+		.where(and(eq(tokens.mapId, mapId), isNull(tokens.deletedAt)))
+		.orderBy(tokens.createdAt)
+		.all();
+}
+
 /**
  * The tokens on a map that someone may see. For a player that leaves out
  * the hidden ones they are not let in on, the ones standing under the
  * map's fog, and where the fog follows the tokens, the ones further off
  * than any of the players' tokens sees.
  */
-export function tokensOn(db: Db, map: MapInfo, who: Who): Token[] {
-	const all = db
-		.select(tokenColumns)
-		.from(tokens)
-		.where(and(eq(tokens.mapId, map.id), isNull(tokens.deletedAt)))
-		.orderBy(tokens.createdAt)
-		.all();
-	const sight = roleOf(who) === 'gm' ? null : sightOf(map, all);
+export function tokensOn(
+	db: Db, map: MapInfo, who: Who,
+	all: Token[] = tokenRows(db, map.id),
+	sight: Sight | null = roleOf(who) === 'gm' ? null : sightOf(map, all)
+): Token[] {
 	return all
 		.filter((token) => canSeeToken(who, token, map.fog, sight))
 		.map((token) => tokenForEyes(who, token));
+}
+
+export function markerRows(db: Db, mapId: string) {
+	return db
+		.select(markerColumns)
+		.from(markers)
+		.where(and(eq(markers.mapId, mapId), isNull(markers.deletedAt)))
+		.orderBy(markers.createdAt)
+		.all();
 }
 
 /**
@@ -72,26 +87,31 @@ export function tokensOn(db: Db, map: MapInfo, who: Who): Token[] {
  * leaves out the hidden world markers they are not let in on, and the ones
  * the fog of the map still covers.
  */
-export function markersOn(db: Db, map: Pick<MapInfo, 'id' | 'fog'>, who: Who): Marker[] {
-	return db
-		.select(markerColumns)
-		.from(markers)
-		.where(and(eq(markers.mapId, map.id), isNull(markers.deletedAt)))
-		.orderBy(markers.createdAt)
-		.all()
+export function markersOn(
+	db: Db, map: Pick<MapInfo, 'id' | 'fog'>, who: Who,
+	all: Marker[] = markerRows(db, map.id)
+): Marker[] {
+	return all
 		.filter((marker) => canSeeMarker(who, marker, map.fog))
 		.map((marker) => markerForEyes(who, marker));
 }
 
-/** The regions drawn on a map that someone may see, likewise. */
-export function regionsOn(db: Db, map: Pick<MapInfo, 'id' | 'fog'>, who: Who): Region[] {
+export function regionRows(db: Db, mapId: string) {
 	return db
 		.select(regionColumns)
 		.from(regions)
 		.innerJoin(targetMap, eq(targetMap.id, regions.targetMapId))
-		.where(eq(regions.mapId, map.id))
+		.where(eq(regions.mapId, mapId))
 		.orderBy(regions.createdAt)
-		.all()
+		.all();
+}
+
+/** The regions drawn on a map that someone may see, likewise. */
+export function regionsOn(
+	db: Db, map: Pick<MapInfo, 'id' | 'fog'>, who: Who,
+	all: Region[] = regionRows(db, map.id)
+): Region[] {
+	return all
 		.filter((region) => canSeeRegion(who, region, map.fog))
 		.map((region) => regionForEyes(who, region));
 }

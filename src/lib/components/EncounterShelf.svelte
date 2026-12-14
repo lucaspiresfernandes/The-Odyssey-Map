@@ -11,6 +11,8 @@
 	// Like the rest of the gallery, every change is kept as it is made. None
 	// of it is part of a map's history, and only the GM ever sees it.
 
+	import { byName } from '#lib/client/search.ts';
+	import GallerySearch from './GallerySearch.svelte';
 	import {
 		LIMITS,
 		TOKEN_COLORS,
@@ -59,6 +61,10 @@
 	let removing = $state<string | null>(null);
 	let fileInput = $state<HTMLInputElement>();
 
+	let query = $state('');
+	let pictureQuery = $state('');
+	const results = $derived(byName(encounters ?? [], query));
+	const choices = $derived(byName(pictures, pictureQuery));
 	const opened = $derived(encounters?.find((each) => each.id === open) ?? null);
 	const full = $derived(draft.length >= LIMITS.encounterTokens);
 
@@ -89,6 +95,7 @@
 	function edit(encounter: Encounter, isNew = false) {
 		onerror('');
 		removing = null;
+		pictureQuery = '';
 		fresh = isNew;
 		draft = encounter.tokens.map(pieceOf);
 		open = encounter.id;
@@ -310,6 +317,7 @@
 				Add a token: a plain one, one of your token pictures, or a new picture
 			{/if}
 		</h3>
+		<GallerySearch label="Search token pictures" bind:query={pictureQuery} matches={choices.length} />
 		<div class="flex flex-wrap gap-2">
 			<!-- The plain disc, in the colour (--c) a token made from it will be. -->
 			<button
@@ -320,7 +328,7 @@
 				disabled={full}
 				onclick={() => add(pieceFrom(null))}
 			></button>
-			{#each pictures as item (item.id)}
+			{#each choices as item (item.id)}
 				<button
 					class="size-11 cursor-pointer overflow-hidden rounded-full border-2 border-line bg-night transition-[border-color,scale] duration-120 hover:scale-108 hover:border-accent disabled:cursor-default disabled:opacity-50 disabled:hover:scale-100"
 					title={item.name}
@@ -376,6 +384,8 @@
 		down, hidden from your players.
 	</p>
 
+	<GallerySearch label="Search encounters" bind:query matches={encounters ? results.length : null} />
+
 	<ul class="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3">
 		<!-- The first place on the shelf is the way to add to it. -->
 		<li>
@@ -400,7 +410,7 @@
 			</button>
 		</li>
 
-		{#each encounters ?? [] as encounter (encounter.id)}
+		{#each results as encounter (encounter.id)}
 			<li class="group relative">
 				<!-- The first few of its tokens, its name and how many it holds. -->
 				<button

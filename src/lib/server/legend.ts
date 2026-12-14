@@ -16,6 +16,7 @@
 // It is the GM's: it shows what is hidden. The pictures are drawn in
 // src/lib/server/legend-draw.ts.
 
+import { createHash } from 'node:crypto';
 import { frameOf } from '../shared/backdrop';
 import { markerType, type MapSnapshot, type Point, type Rect } from '../shared/types';
 import { drawPart, type Scene } from './legend-draw';
@@ -135,10 +136,31 @@ export function numbersOf(snapshot: MapSnapshot) {
 	};
 }
 
+// Cache only the GM rendering, never the listing or access decisions.
+// The immutable source file, crop, geometry and labels all enter the key.
+const renders = new Map<string, Promise<Uint8Array>>();
+const MAX_RENDERS = 32;
+
 /**
  * A picture of a map: all of it, or the part inside `view`, which is in
  * map space. `snapshot` is the map as the GM sees it.
  */
 export function pictureOf(snapshot: MapSnapshot, view: Rect = [0, 0, 1, 1]): Promise<Uint8Array> {
-	return drawPart(laidOut(snapshot).scene, view);
+	const { scene } = laidOut(snapshot);
+	const key = createHash('sha256')
+		.update(JSON.stringify([snapshot.map.campaignId, snapshot.map.id, scene, view]))
+		.digest('hex');
+	const cached = renders.get(key);
+	if (cached) {
+		renders.delete(key);
+		renders.set(key, cached);
+		return cached;
+	}
+	const result = drawPart(scene, view).catch((err) => {
+		if (renders.get(key) === result) renders.delete(key);
+		throw err;
+	});
+	if (renders.size >= MAX_RENDERS) renders.delete(renders.keys().next().value!);
+	renders.set(key, result);
+	return result;
 }

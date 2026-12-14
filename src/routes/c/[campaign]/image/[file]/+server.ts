@@ -7,7 +7,7 @@ import { getDb } from '#lib/server/db.ts';
 import { canLoadImage } from '#lib/server/gallery.ts';
 import { requireMemberApi } from '#lib/server/session.ts';
 import { getStorage } from '#lib/server/storage.ts';
-import { thumbOf, tilesOf, uploadKey } from '#lib/server/tiles.ts';
+import { readPart, thumbOf, tilesOf, uploadKey } from '#lib/server/tiles.ts';
 import { IMAGE_FILE_PATTERN } from '#lib/server/world.ts';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -52,7 +52,9 @@ export const GET: RequestHandler = async (event) => {
 		}
 		type = 'image/webp';
 	}
-	const blob = await storage.get(key);
+	const blob = part !== null && part !== 'thumb'
+		? await readPart(file, key)
+		: await storage.get(key);
 	if (!blob) return refuse(404, 'Image not found');
 
 	return new Response(blob, {

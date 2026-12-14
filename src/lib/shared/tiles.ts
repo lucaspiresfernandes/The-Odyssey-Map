@@ -76,3 +76,17 @@ export function tilesIn(
 	}
 	return tiles;
 }
+
+/** The map moves opposite the viewport. Bias the next fetch towards the
+ * advancing edge, keeping just a small margin on metered or slow links. */
+export function tilePadding(dx: number, dy: number, connection?: {
+	saveData?: boolean;
+	effectiveType?: string;
+	downlink?: number;
+}) {
+	const limited = connection?.saveData ||
+		['slow-2g', '2g', '3g'].includes(connection?.effectiveType ?? '') ||
+		(connection?.downlink ?? Infinity) < 2;
+	const margin = (delta: number) => limited ? 64 : 256 + Math.min(512, Math.max(0, delta * 2));
+	return { left: margin(dx), right: margin(-dx), top: margin(dy), bottom: margin(-dy) };
+}

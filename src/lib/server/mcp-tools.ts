@@ -65,6 +65,7 @@ export const INSTRUCTIONS = (campaign: string) =>
 		'- Before placing anything by what the map shows (a coast, a road, a mountain), look at it with view_map. Its picture has a lettered grid to read positions from, and its `area` gives a closer look at a part of a big map.',
 		'- hidden: to the players it is not there. locked (a marker): the players see its type and none of what it says. closed (a region): the players see it and can’t step in. When the GM has not said, leave new things in plain sight.',
 		'- Use upload_picture or list_pictures to get a gallery file. Use update_region for Atlas artwork, update_map for map backgrounds, create_marker or update_marker for marker pictures. New Atlas artwork starts private.',
+		'- To fill empty Atlas entries privately, use assign_region_images with explicit region ids and gallery files. Older clients can use update_region with only the assignment id atlas:<regionId>:<file> for one pair.',
 		'- Use the returned `undo` numbers to take changes back. Uploads stay in the gallery even after undoing an assignment.',
 		'- Tokens, drawings, the fog and the turn order are the GM’s to work in the app, and so is deleting a region, which takes the maps behind it along for good.'
 	].join('\n');
@@ -307,6 +308,36 @@ function regionOf(table: McpTable, id: string): Region {
 /** What a change is answered with: what it left behind, and the numbers that take it back. */
 const changed = (made: StoredEvent[], what: Record<string, unknown>) =>
 	told(made.length ? { ...what, undo: undoable(made) } : { ...what, changed: false, note: 'It was like that already.' });
+
+type AtlasAssignment = { id: string; image: string };
+
+/** Only fill empty entries. A retry of the same private assignment is harmless. */
+async function assignRegionImages(table: McpTable, assignments: AtlasAssignment[]) {
+	const pictures = new Map(listGallery(table.db, table.actor).map((item) => [item.file, item]));
+	const seen = new Set<string>();
+	const cmds: Command[] = [];
+	for (const { id, image } of assignments) {
+		if (seen.has(id)) fail('invalid', 'Give each region only once.');
+		seen.add(id);
+		const region = regionOf(table, id);
+		const picture = pictures.get(image);
+		if (!picture || !picture.hidden) {
+			fail('conflict', `Choose a ready, hidden gallery picture for “${region.name}”.`);
+		}
+		if (region.imageRevealed || (region.image && region.image !== image)) {
+			fail('conflict', `“${region.name}” already has artwork. Use update_region to change it explicitly.`);
+		}
+		if (!region.image) cmds.push({ t: 'region.update', id, image, imageRevealed: false });
+	}
+	const made = cmds.length ? await table.perform({ t: 'batch', cmds }) : [];
+	return changed(made, {
+		assigned: made.length,
+		regions: assignments.map(({ id }) => {
+			const { name, image, imageRevealed } = regionOf(table, id);
+			return { id, name, image, imageRevealed };
+		})
+	});
+}
 
 // -------------------------------------------------- what the tools take
 
@@ -606,7 +637,7 @@ export const TOOLS: Tool[] = [
 		title: 'List the gallery',
 		does: 'reads',
 		description:
-			'Use a file from pictures for a world marker or a map (map kind only). Check preparing for queued uploads and errors.',
+			'Use a file from pictures for Atlas artwork, a world marker or a map (map kind only). Hidden describes the gallery listing. Check preparing for queued uploads and errors.',
 		input: { type: 'object', properties: {} },
 		async run(table) {
 			return told({
@@ -614,6 +645,7 @@ export const TOOLS: Tool[] = [
 				pictures: listGallery(table.db, table.actor).map((picture) => ({
 					file: picture.file,
 					name: picture.name,
+					hidden: picture.hidden,
 					kind: picture.kind,
 					width: picture.width,
 					height: picture.height
@@ -749,11 +781,41 @@ export const TOOLS: Tool[] = [
 	},
 
 	{
+		name: 'assign_region_images',
+		title: 'Assign private Atlas artwork',
+		does: 'changes',
+		description:
+			'Fill empty Atlas entries with hidden gallery pictures in one undoable batch. Give explicit region ids and ready gallery files. Repeating a private match is safe. Any conflict rejects the entire batch. Leaves captions, region visibility and map access unchanged.',
+		input: {
+			type: 'object',
+			required: ['assignments'],
+			properties: {
+				assignments: {
+					type: 'array',
+					minItems: 1,
+					maxItems: LIMITS.batch,
+					items: {
+						type: 'object',
+						required: ['id', 'image'],
+						properties: {
+							id: id('the region', 'get_map'),
+							image: { type: 'string', maxLength: 80, description: 'A hidden picture’s file from list_pictures.' }
+						}
+					}
+				}
+			}
+		},
+		async run(table, args: { assignments: AtlasAssignment[] }) {
+			return assignRegionImages(table, args.assignments);
+		}
+	},
+
+	{
 		name: 'update_region',
 		title: 'Change a region',
 		does: 'changes',
 		description:
-			'Changes a region’s Atlas painting, caption, name, outline, visibility or map access. The name also names its map. Atlas artwork is separate from the map background. Give only what is to change. Reshaping a region whose map borrows its background slides the picture under existing markers.',
+			'Changes a region’s Atlas painting, caption, name, outline, visibility or map access. The name also names its map. Atlas artwork is separate from the map background. For clients missing assign_region_images, an id of atlas:<regionId>:<file> alone fills one empty entry privately. Reshaping a region whose map borrows its background slides the picture under existing markers.',
 		input: {
 			type: 'object',
 			required: ['id'],
@@ -780,6 +842,15 @@ export const TOOLS: Tool[] = [
 			args: Omit<Extract<Command, { t: 'region.update' }>, 't'> & { name?: string }
 		) {
 			const { id, name, ...shape } = args;
+			// Older clients only forward fields from their cached tool schema. Normal
+			// region ids are alphanumeric, so an assignment id cannot name a region.
+			if (id.startsWith('atlas:')) {
+				const pair = /^atlas:([A-Za-z0-9]+):([^:]+)$/.exec(id);
+				if (!pair || name !== undefined || Object.keys(shape).length) {
+					fail('invalid', 'Give only the Atlas assignment id atlas:<regionId>:<file>.');
+				}
+				return assignRegionImages(table, [{ id: pair[1], image: pair[2] }]);
+			}
 			const before = regionOf(table, id);
 			const cmds: Command[] = [];
 			// A region is called what its map is called.

@@ -13,8 +13,9 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { images } from './image-queue';
 import { getStorage } from '#lib/server/storage.ts';
-import { PREVIEW_SIZE, TILE_SIZE } from '#lib/shared/tiles.ts';
+import { PREVIEW_SIZE, TILE_SIZE, tileLevels } from '#lib/shared/tiles.ts';
 import { LIMITS } from '#lib/shared/types.ts';
 
 /** A file name without its extension: what the things made from a picture are filed under. */
@@ -139,8 +140,12 @@ export function memoryFor(saved: Saved, bytes: number): number {
 export async function savedAs(bytes: Uint8Array): Promise<Saved | null> {
 	const format = sniffImage(bytes);
 	if (!format) return null;
+	return readHeader(bytes, format);
+}
+
+async function readHeader(input: string | Uint8Array, format: ImageFormat): Promise<Saved | null> {
 	try {
-		const header = await sharp(bytes, { limitInputPixels: false }).metadata();
+		const header = await sharp(input, { limitInputPixels: false }).metadata();
 		return {
 			format,
 			width: header.autoOrient.width,
@@ -168,7 +173,11 @@ const gigabytes = (bytes: number, round = Math.round) =>
 export async function tooHeavy(bytes: Uint8Array, most: number = LIMITS.imageMemory): Promise<string | null> {
 	const saved = await savedAs(bytes);
 	if (!saved) return null;
-	const needs = memoryFor(saved, bytes.length);
+	return memoryWarning(saved, bytes.length, most);
+}
+
+export function memoryWarning(saved: Saved, length: number, most: number = LIMITS.imageMemory) {
+	const needs = memoryFor(saved, length);
 	if (needs <= most) return null;
 	// A plain JPEG or PNG is read a strip at a time, so the same picture saved as one may well fit.
 	const plainly =
@@ -264,17 +273,44 @@ async function build(file: string): Promise<void> {
 	}
 }
 
+// A stored original may have arrived through a campaign import or survived
+// a restart. Read just the header from disk before scheduling any decode.
+async function original(file: string) {
+	const storage = getStorage();
+	const key = uploadKey(file);
+	const blob = await storage.get(key);
+	if (!blob) throw new Error('Missing original picture.');
+	const path = storage.pathOf?.(key);
+	const saved = path
+		? await readHeader(path, file.slice(file.lastIndexOf('.') + 1) as ImageFormat)
+		: await savedAs(await blob.bytes());
+	if (!saved) throw new Error('Unreadable original picture.');
+	return { ...saved, estimate: memoryFor(saved, blob.size) };
+}
+
+const levels = new Map<string, number>();
+const MAX_LEVEL_ENTRIES = 4096;
+
 /** What `DONE` says about a picture's tiles, once they are all there: made first if they aren't. */
-async function tiled(file: string): Promise<number> {
+async function tiled(file: string, started?: () => void, estimate?: number): Promise<number> {
+	const cached = levels.get(file);
+	if (cached !== undefined) return cached;
 	const storage = getStorage();
 	const marker = `${tilesKey(file)}/${DONE}`;
 	let done = await storage.get(marker);
 	if (!done) {
-		await build(file);
+		const bytes = estimate ?? (await original(file)).estimate;
+		await images.run('image.tiles', bytes, () => {
+			started?.();
+			return build(file);
+		});
 		done = await storage.get(marker);
 	}
 	if (!done) throw new Error(`The tiles of ${file} went missing while they were being made.`);
-	return Number(await done.text());
+	const full = Number(await done.text());
+	if (levels.size >= MAX_LEVEL_ENTRIES) levels.delete(levels.keys().next().value!);
+	levels.set(file, full);
+	return full;
 }
 
 // Whoever asks for a picture's tiles or its thumbnail while they are being
@@ -287,12 +323,14 @@ const building = new Map<string, Promise<number>>();
  * made first if they aren't there yet. `file` is the name of a picture.
  */
 export async function tilesOf(
-	file: string
+	file: string,
+	started?: () => void,
+	estimate?: number
 ): Promise<{ preview: string; tile: (level: number, x: number, y: number) => string }> {
 	const base = tilesKey(file);
 	let job = building.get(file);
 	if (!job) {
-		job = tiled(file).finally(() => building.delete(file));
+		job = tiled(file, started, estimate).finally(() => building.delete(file));
 		building.set(file, job);
 	}
 	const full = await job;
@@ -300,6 +338,17 @@ export async function tilesOf(
 		preview: `${base}/preview.webp`,
 		tile: (level, x, y) => `${base}/levels_files/${full - level}/${x}_${y}.webp`
 	};
+}
+
+/** A cache directory can be cleared while the server is running. Retry a
+ * missing part once if the completion marker has disappeared too. */
+export async function readPart(file: string, key: string) {
+	const storage = getStorage();
+	const blob = await storage.get(key);
+	if (blob || await storage.has(`${tilesKey(file)}/${DONE}`)) return blob;
+	levels.delete(file);
+	await tilesOf(file);
+	return storage.get(key);
 }
 
 /** The longest side of a thumbnail: a card in the gallery, on a sharp screen. */
@@ -311,20 +360,35 @@ const thumbing = new Map<string, Promise<void>>();
  * The key of a picture's thumbnail, which is made first if it isn't there
  * yet. `file` is the name of a picture.
  */
-export async function thumbOf(file: string): Promise<string> {
+export async function thumbOf(
+	file: string,
+	known?: { width: number; height: number; estimate: number }
+): Promise<string> {
 	const storage = getStorage();
 	const key = thumbKey(file);
 	let job = thumbing.get(file);
 	if (!job) {
 		job = (async () => {
 			if (await storage.has(key)) return;
-			// A big map has a preview already, far quicker to read than the map.
-			const cut = await storage.has(`${tilesKey(file)}/${DONE}`);
-			// Handed over as bytes: given a path, sharp can keep the file open
-			// on Windows, and then it can't be removed.
-			const source = await bytesOf(cut ? `${tilesKey(file)}/preview.webp` : uploadKey(file));
-			const small = await shrunk(source, THUMB_SIZE);
-			await storage.put(key, small.bytes);
+			// Join a pending tile build before taking a slot for the thumbnail.
+			// Holding a slot while waiting on another job could deadlock.
+			const tiled = !known && (levels.has(file) || await storage.has(`${tilesKey(file)}/${DONE}`));
+			const info = known ?? (tiled ? null : await original(file));
+			let estimate: number;
+			let source: Blob | null;
+			if (info && tileLevels(info.width, info.height) === 0) {
+				source = await storage.get(uploadKey(file));
+				estimate = info.estimate;
+			} else {
+				const { preview } = await tilesOf(file, undefined, info?.estimate);
+				source = await readPart(file, preview);
+				estimate = 384 * 1024 ** 2;
+			}
+			if (!source) throw new Error('Missing thumbnail source.');
+			await images.run('image.thumbnail', estimate, async () => {
+				const small = await shrunk(await source.bytes(), THUMB_SIZE);
+				await storage.put(key, small.bytes);
+			});
 		})().finally(() => thumbing.delete(file));
 		thumbing.set(file, job);
 	}
@@ -344,6 +408,7 @@ export async function dropImages(files: string[]): Promise<void> {
 
 	const storage = getStorage();
 	for (const file of files) {
+		levels.delete(file);
 		for (const key of [uploadKey(file), tilesKey(file), thumbKey(file)]) {
 			try {
 				await storage.remove(key);

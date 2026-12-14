@@ -28,7 +28,10 @@
 		type GalleryResponse,
 		type PreparingItem
 	} from '#lib/shared/types.ts';
+	import { uploadBatch, withItem } from '#lib/client/gallery-upload.ts';
+	import { byName } from '#lib/client/search.ts';
 	import EncounterShelf from './EncounterShelf.svelte';
+	import GallerySearch from './GallerySearch.svelte';
 	import Modal from './Modal.svelte';
 
 	/** A shelf of the storeroom: one of pictures, or the encounters. */
@@ -107,17 +110,21 @@
 	let over = $state(false);
 	let fileInput = $state<HTMLInputElement>();
 
-	const shelf = $derived(items?.filter((item) => item.kind === shown) ?? []);
-	const coming = $derived(preparing.filter((item) => item.kind === shown));
+	let query = $state('');
+	const shelf = $derived(byName(items?.filter((item) => item.kind === shown) ?? [], query));
+	const coming = $derived(byName(preparing.filter((item) => item.kind === shown), query));
 
+	let revision = 0;
 	/** Asks the gallery for something. Every answer is the gallery as it is afterwards. */
 	async function ask(path: string, init?: RequestInit): Promise<boolean> {
 		try {
+			const current = ++revision;
 			const response = await fetch(`/c/${campaignId}/gallery${path}`, init);
 			const result = (await response.json().catch(() => null)) as GalleryResponse | null;
 			if (!result?.ok || !result.items) {
 				throw new Error(result?.error ?? "The gallery couldn't be reached.");
 			}
+			if (current !== revision) return true;
 			items = result.items;
 			preparing = result.preparing ?? [];
 			return true;
@@ -161,24 +168,24 @@
 	async function upload(files: File[], onto: GalleryKind = maps ? 'map' : 'token') {
 		if ((readonly && onto !== 'token') || uploading || files.length === 0) return [];
 		error = '';
-		const had = new Set(items?.map((item) => item.id));
-		const most = onto === 'map' ? LIMITS.imageBytes : LIMITS.tokenImageBytes;
 		uploading = { done: 0, of: files.length };
-		for (const file of files) {
-			if (file.size > most) {
-				const what = onto === 'map' ? 'Map images' : 'Token pictures';
-				error = `${what} can be up to ${most / 1024 / 1024} MB. “${file.name}” is bigger.`;
-			} else {
-				const body = new FormData();
-				body.set('kind', onto);
-				body.set('file', file);
-				await ask('', { method: 'POST', body });
-			}
-			uploading.done++;
+		try {
+			const added = await uploadBatch(
+				campaignId, files, onto,
+				(item) => { items = withItem(items ?? [], item); },
+				(item) => {
+					if (!preparing.some((p) => p.file === item.file)) preparing.push(item);
+				},
+				(message) => { error = message; },
+				() => { if (uploading) uploading.done++; }
+			);
+			// Reconcile once, including any maps that finished while uploading.
+			await ask('');
+			return added;
+		} finally {
+			uploading = null;
+			if (fileInput) fileInput.value = '';
 		}
-		uploading = null;
-		if (fileInput) fileInput.value = '';
-		return items?.filter((item) => item.kind === onto && !had.has(item.id)) ?? [];
 	}
 
 	async function rename(item: GalleryItem, input: HTMLInputElement) {
@@ -247,13 +254,14 @@
 		ondrop={dropped}
 	>
 		{#if !kind}
-			<div class="-mt-1 flex gap-1.5" role="tablist" aria-label="Shelves of the gallery">
+			<div class="-mt-1 flex flex-wrap gap-1.5" role="tablist" aria-label="Shelves of the gallery">
 				{#each SHELVES as each (each.kind)}
 					<button
 						class={['btn btn-sm', shown === each.kind && 'btn-active']}
 						role="tab"
 						aria-selected={shown === each.kind}
 						onclick={() => {
+							if (tab !== each.kind) query = '';
 							tab = each.kind;
 							removing = null;
 							error = '';
@@ -304,6 +312,12 @@
 				see none of it until you reveal a picture with its eye: those they can pick for their own tokens.
 			{/if}
 		</p>
+
+		<GallerySearch
+			label={maps ? 'Search map images' : 'Search token pictures'}
+			bind:query
+			matches={items ? shelf.length + coming.length : null}
+		/>
 
 		<ul
 			class={[
@@ -488,7 +502,7 @@
 
 		{#if items === null && !error}
 			<p class="text-sm text-muted">Opening the gallery…</p>
-		{:else if items && shelf.length === 0 && coming.length === 0}
+		{:else if items && !query.trim() && shelf.length === 0 && coming.length === 0}
 			<p class="text-sm text-muted">
 				{#if readonly}
 					Nothing here yet. The GM hasn't shared any pictures with the table: add one of your own

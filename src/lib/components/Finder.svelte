@@ -5,6 +5,7 @@
 	// that this person may see. Nothing of it is on screen until it is asked
 	// for, with Ctrl+K or the magnifier at the top.
 
+	import { plain } from '#lib/client/search.ts';
 	import {
 		markerType,
 		type FindEntry,
@@ -39,13 +40,6 @@
 			.then((result) => (entries = result.entries))
 			.catch(() => (failed = true));
 	});
-
-	/** Lower-cased, and without accents: "Cafe" finds "Café". */
-	const plain = (text: string) =>
-		text
-			.normalize('NFD')
-			.replace(/[̀-ͯ]/g, '')
-			.toLowerCase();
 
 	/** One thing that was found. `words` is the part of a marker's description that matched. */
 	interface Found {

@@ -108,6 +108,14 @@ test('a part of a big map is drawn as big as the whole of it', async () => {
 	const mapId = campaign.rootMapId;
 	await paint(mapId, 6400, 4000);
 
+	const first = pictureOf(seen(mapId));
+	expect(pictureOf(seen(mapId))).toBe(first);
+	await first;
+	const changed = seen(mapId);
+	changed.map.imageFile = null;
+	const fresh = pictureOf(changed);
+	expect(fresh).not.toBe(first);
+	expect(await fresh).not.toEqual(await first);
 	const whole = await drawn(mapId);
 	expect(Math.max(whole.width, whole.height)).toBe(SIDE);
 	// A closer look is read from the map's tiles, and fills the picture the same.

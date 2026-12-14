@@ -9,7 +9,7 @@ import { shelves } from '#lib/server/preparing.ts';
 import { requireMemberApi } from '#lib/server/session.ts';
 import { uploadPicture, UploadError } from '#lib/server/upload.ts';
 import { ActionError, ERROR_STATUS } from '#lib/server/world.ts';
-import { LIMITS, type GalleryResponse } from '#lib/shared/types.ts';
+import { LIMITS, type GalleryAddition, type GalleryResponse } from '#lib/shared/types.ts';
 
 function refuse(status: number, error: string) {
 	return Response.json({ ok: false, error } satisfies GalleryResponse, { status });
@@ -48,7 +48,14 @@ export const POST: RequestHandler = async (event) => {
 	}
 	const db = getDb();
 	try {
-		await uploadPicture(db, actor, kind, upload.name, upload);
+		const result = await uploadPicture(db, actor, kind, upload.name, upload);
+		if (event.url.searchParams.get('delta') === '1') {
+			const { file, kind, name } = result;
+			return Response.json((result.ready
+				? { ok: true, item: result }
+				: { ok: true, preparing: { file, kind, name, cutting: false, error: null } }
+			) satisfies GalleryAddition);
+		}
 		return Response.json(shelves(listGallery(db, actor), actor) satisfies GalleryResponse);
 	} catch (err) {
 		if (err instanceof UploadError) return refuse(err.status, err.message);

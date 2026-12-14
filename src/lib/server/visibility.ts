@@ -13,11 +13,12 @@
 
 import { eq } from 'drizzle-orm';
 import type { Db } from './db';
-import { mapFor, markersOn, regionsOn, tokensOn } from './queries';
+import { mapFor, markerRows, markersOn, regionRows, regionsOn, tokenRows, tokensOn } from './queries';
 import { maps, regions } from './schema';
-import { isConcealed, mapColumns, regionColumns, sightOn, targetMap } from './world';
-import { isEye, type Sight } from '../shared/fog';
+import { doorsTo, mapColumns, regionColumns, targetMap } from './world';
+import { isEye, sightOf, type Sight } from '../shared/fog';
 import {
+	canEnterRegion,
 	canSeeDrawing,
 	canSeeMarker,
 	canSeeRegion,
@@ -201,7 +202,7 @@ function eyesMoved(before: Token | null, after: Token | null): boolean {
  * leads to it, the name lettered on that region is theirs to read: they are
  * sent the region again, which is all they are told.
  */
-function renamedDoor(db: Db, event: StoredEvent, who: Who): Patch | null {
+function renamedDoor(db: Db, event: StoredEvent, who: Who, view: EventView): Patch | null {
 	if (event.entity !== 'map' || event.action !== 'update') return null;
 	if ((event.before as MapInfo).name === (event.after as MapInfo).name) return null;
 	const door = db
@@ -212,8 +213,70 @@ function renamedDoor(db: Db, event: StoredEvent, who: Who): Patch | null {
 		.where(eq(regions.targetMapId, event.mapId))
 		.get();
 	if (!door || !canSeeRegion(who, door.region, door.fog)) return null;
-	if (isConcealed(db, door.region.mapId, who)) return null;
+	if (view.concealed(door.region.mapId, who)) return null;
 	return { t: 'region.upsert', region: regionForEyes(who, door.region) };
+}
+
+/** One synchronous announcement only. Share raw rows, never a player's
+ * filtered result. Only someone named on a secret can differ from the table.
+ * Include the old state too, so revoking a secret still sends the removal. */
+export class EventView {
+	readonly readers = new Set<string>();
+	private paths = new Map<string, ReturnType<typeof doorsTo>>();
+	private homes = new Map<string, MapInfo | undefined>();
+	private tokens = new Map<string, Token[]>();
+	private markers = new Map<string, Marker[]>();
+	private regions = new Map<string, Region[]>();
+	private sights = new WeakMap<MapInfo, Sight | null>();
+
+	constructor(private db: Db) {}
+
+	include(row: { seenBy?: string[] } | null) {
+		for (const id of row?.seenBy ?? []) this.readers.add(id);
+	}
+
+	private rows<T extends { seenBy?: string[] }>(
+		cache: Map<string, T[]>, id: string, read: (db: Db, id: string) => T[]
+	) {
+		let rows = cache.get(id);
+		if (!rows) {
+			rows = read(this.db, id);
+			cache.set(id, rows);
+			for (const row of rows) this.include(row);
+		}
+		return rows;
+	}
+
+	concealed(id: string, who: Who) {
+		return this.rows(this.paths, id, doorsTo).some((door) => !canEnterRegion(who, door, door.fog));
+	}
+
+	home(id: string) {
+		if (!this.homes.has(id)) {
+			this.homes.set(id, this.db.select(mapColumns).from(maps).where(eq(maps.id, id)).get());
+		}
+		return this.homes.get(id);
+	}
+
+	sight(map: MapInfo) {
+		if (map.kind !== 'battle' || map.sight == null) return null;
+		if (!this.sights.has(map)) {
+			this.sights.set(map, sightOf(map, this.rows(this.tokens, map.id, tokenRows)));
+		}
+		return this.sights.get(map) ?? null;
+	}
+
+	tokensFor(map: MapInfo, who: Who) {
+		return tokensOn(this.db, map, who, this.rows(this.tokens, map.id, tokenRows), this.sight(map));
+	}
+
+	markersFor(map: MapInfo, who: Who) {
+		return markersOn(this.db, map, who, this.rows(this.markers, map.id, markerRows));
+	}
+
+	regionsFor(map: MapInfo, who: Who) {
+		return regionsOn(this.db, map, who, this.rows(this.regions, map.id, regionRows));
+	}
 }
 
 /**
@@ -221,7 +284,13 @@ function renamedDoor(db: Db, event: StoredEvent, who: Who): Patch | null {
  * the change is written: whether a map is closed to them, and what its fog
  * covers, are read from the database as it is now.
  */
-export function toLiveEvent(db: Db, event: StoredEvent, who: Who): LiveEvent | null {
+export function toLiveEvent(
+	db: Db, event: StoredEvent, who: Who, view = new EventView(db)
+): LiveEvent | null {
+	if (event.entity !== 'map') {
+		view.include(event.before as Marker | Token | Region | Drawing | null);
+		view.include(event.after as Marker | Token | Region | Drawing | null);
+	}
 	const gm = roleOf(who) === 'gm';
 	const live = (patch: Patch): LiveEvent => ({
 		seq: event.seq,
@@ -232,8 +301,8 @@ export function toLiveEvent(db: Db, event: StoredEvent, who: Who): LiveEvent | n
 
 	// Nothing that happens on a map someone is kept out of reaches them, but
 	// for the name of it, where they can read that on the region outside.
-	if (!gm && isConcealed(db, event.mapId, who)) {
-		const door = renamedDoor(db, event, who);
+	if (!gm && view.concealed(event.mapId, who)) {
+		const door = renamedDoor(db, event, who, view);
 		return door && live(door);
 	}
 
@@ -241,21 +310,21 @@ export function toLiveEvent(db: Db, event: StoredEvent, who: Who): LiveEvent | n
 	// fog, and for the turn order, who else stands there.
 	let home: MapInfo | undefined;
 	if (!gm && (event.entity === 'token' || event.entity === 'marker' || event.entity === 'region')) {
-		home = db.select(mapColumns).from(maps).where(eq(maps.id, event.mapId)).get();
+		home = view.home(event.mapId);
 	}
 	// Where the fog follows the tokens: what the players' tokens see, as they stand now.
-	const sight = home ? sightOn(db, home) : null;
+	const sight = home ? view.sight(home) : null;
 	const patch = projectEvent(event, who, home?.fog, sight);
 	if (!patch) return null;
 	if (!gm && patch.t === 'map.upsert') {
-		const seen = tokensOn(db, patch.map, who);
+		const seen = view.tokensFor(patch.map, who);
 		// Fog that moved has uncovered some things for the players and covered
 		// others. They are sent the lot as they may see it now.
 		if (coverChanged(event)) {
 			if (patch.map.kind === 'battle') patch.tokens = seen;
 			else {
-				patch.markers = markersOn(db, patch.map, who);
-				patch.regions = regionsOn(db, patch.map, who);
+				patch.markers = view.markersFor(patch.map, who);
+				patch.regions = view.regionsFor(patch.map, who);
 			}
 		}
 		// Of the turn order, only the tokens they can see.
@@ -269,14 +338,14 @@ export function toLiveEvent(db: Db, event: StoredEvent, who: Who): LiveEvent | n
 			// One of the players' tokens moved, and what they all see moved with
 			// it: other tokens came into sight, and others went out of it. They
 			// are sent the lot as they may see it now, and the turn order to match.
-			const seen = tokensOn(db, home, who);
+			const seen = view.tokensFor(home, who);
 			patch.tokens = seen;
 			patch.turns = mapFor(db, home, who, seen).turns;
 		} else {
 			const wasSeen =
 				!!before && canSeeToken(who, before, home.fog, isEye(before) ? null : sight);
 			if ((patch.t === 'token.remove' || !wasSeen) && home.turns.order.includes(event.entityId)) {
-				patch.turns = mapFor(db, home, who).turns;
+				patch.turns = mapFor(db, home, who, view.tokensFor(home, who)).turns;
 			}
 		}
 	}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { tileLevelFor, tileLevels, tilesIn } from './tiles';
+import { tileLevelFor, tileLevels, tilePadding, tilesIn } from './tiles';
 
 describe('tile levels', () => {
 	test('an image the preview can show whole has none', () => {
@@ -42,4 +42,11 @@ describe('tiles in view', () => {
 		const tiles = tilesIn(13810, 12802, 0, { x0: 600, y0: 100, x1: 1100, y1: 400 });
 		expect(tiles.map((t) => `${t.x},${t.y}`)).toEqual(['1,0', '2,0']);
 	});
+});
+
+test('prefetch follows the viewport and backs off on slow and metered connections', () => {
+	expect(tilePadding(-100, 999)).toEqual({ left: 256, right: 456, top: 768, bottom: 256 });
+	for (const connection of [{ saveData: true }, { effectiveType: '3g' }, { downlink: 1 }]) {
+		expect(tilePadding(100, 300, connection)).toEqual({ left: 64, right: 64, top: 64, bottom: 64 });
+	}
 });

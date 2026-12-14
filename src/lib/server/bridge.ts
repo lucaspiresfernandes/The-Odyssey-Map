@@ -9,11 +9,12 @@ import { refreshPresentation } from './atlas';
 import type { Db } from './db';
 import { playersOf } from './queries';
 import { knocksOf } from './seats';
-import { toLiveEvent } from './visibility';
+import { recordTime } from './performance';
+import { EventView, toLiveEvent } from './visibility';
 
 const BRIDGE_URL = `http://127.0.0.1:${process.env.WS_PORT || 3001}`;
 
-let queue: Promise<void> = Promise.resolve();
+const queues = new Map<string, Promise<void>>();
 let failing = false;
 
 async function deliver(message: Broadcast) {
@@ -39,10 +40,15 @@ async function deliver(message: Broadcast) {
 	}
 }
 
-/** One at a time, so everything arrives in the order it happened. */
+/** Keep each table in order without stalling other campaigns. */
 function send(message: Broadcast): Promise<void> {
-	queue = queue.then(() => deliver(message));
-	return queue;
+	const id = message.campaignId;
+	const previous = queues.get(id) ?? Promise.resolve();
+	const next = previous.then(() => deliver(message)).finally(() => {
+		if (queues.get(id) === next) queues.delete(id);
+	});
+	queues.set(id, next);
+	return next;
 }
 
 /**
@@ -52,29 +58,35 @@ function send(message: Broadcast): Promise<void> {
 export function announce(db: Db, events: StoredEvent[]): Promise<void> {
 	if (events.length === 0) return Promise.resolve();
 	const campaignId = events[0].campaignId;
-	const players = playersOf(db, campaignId);
-	return send({
+	const start = performance.now();
+	const view = new EventView(db);
+	let players: ReturnType<typeof playersOf> | undefined;
+	const sent = send({
 		campaignId,
 		presentation: events.some((event) => event.entity === 'region' || event.entity === 'map')
 			? refreshPresentation(db, campaignId) : undefined,
 		events: events.map((event) => {
-			const table = toLiveEvent(db, event, 'player');
-			const said = JSON.stringify(table);
+			const table = toLiveEvent(db, event, 'player', view);
+			const said = view.readers.size ? JSON.stringify(table) : undefined;
 			// A player who is let in on a secret may be owed something else than
 			// the table is: more, or with a secret taken back, less. Only the
 			// ones for whom it differs are named.
 			const only: Record<string, ReturnType<typeof toLiveEvent>> = {};
-			for (const player of players) {
-				const theirs = toLiveEvent(db, event, { role: 'player', userId: player.id });
+			if (view.readers.size) players ??= playersOf(db, campaignId);
+			for (const player of players ?? []) {
+				if (!view.readers.has(player.id)) continue;
+				const theirs = toLiveEvent(db, event, { role: 'player', userId: player.id }, view);
 				if (JSON.stringify(theirs) !== said) only[player.id] = theirs;
 			}
 			return {
 				seq: event.seq,
-				to: { gm: toLiveEvent(db, event, 'gm'), player: table },
+				to: { gm: toLiveEvent(db, event, 'gm', view), player: table },
 				...(Object.keys(only).length ? { only } : {})
 			};
 		})
 	});
+	recordTime('live.project', start);
+	return sent;
 }
 
 /**
@@ -117,13 +129,24 @@ export function seated(
 	return send({ campaignId, events: [], seats });
 }
 
+const pendingGallery = new Map<string, Promise<void>>();
+
 /**
  * Tells everyone at the table that the gallery has changed: a picture was
  * added, revealed, hidden, renamed or taken out. They are told nothing of
  * what: each browser asks for the gallery again, and is sent what it may see.
  */
 export function galleryChanged(campaignId: string): Promise<void> {
-	return send({ campaignId, events: [], gallery: true });
+	const pending = pendingGallery.get(campaignId);
+	if (pending) return pending;
+	const batch = new Promise<void>((resolve) => {
+		setTimeout(() => {
+			pendingGallery.delete(campaignId);
+			resolve(send({ campaignId, events: [], gallery: true }));
+		}, 150);
+	});
+	pendingGallery.set(campaignId, batch);
+	return batch;
 }
 
 /** Tells everyone what date it is in the world now, or with nothing, that there is none. */

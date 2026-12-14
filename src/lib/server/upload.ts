@@ -1,9 +1,13 @@
 import { galleryChanged } from './bridge';
 import type { Db } from './db';
 import { addToGallery, nameFromFile, newImageFile, requireRoomFor } from './gallery';
+import { images } from './image-queue';
 import { prepare } from './preparing';
 import { getStorage } from './storage';
-import { imageSize, shrunk, sniffImage, thumbOf, tooHeavy, uploadKey, type ImageFormat } from './tiles';
+import {
+	dropImages, memoryFor, memoryWarning, savedAs, shrunk, sniffImage, thumbOf, uploadKey,
+	type ImageFormat
+} from './tiles';
 import { ActionError, type Actor } from './world';
 import { tileLevels } from '../shared/tiles';
 import { LIMITS, TOKEN_IMAGE_SIZE, type GalleryKind } from '../shared/types';
@@ -30,27 +34,30 @@ export async function uploadPicture(
 	}
 
 	const sent = upload instanceof File ? new Uint8Array(await upload.arrayBuffer()) : upload;
-	const format = sniffImage(sent);
-	if (!format) throw new UploadError(415, 'Use a PNG, JPEG, WebP, GIF or AVIF image.');
-	const sentSize = await imageSize(sent);
-	if (!sentSize) throw new UploadError(415, "That file doesn't look like an image that can be read.");
+	const saved = await savedAs(sent);
+	if (!saved) {
+		if (!sniffImage(sent)) throw new UploadError(415, 'Use a PNG, JPEG, WebP, GIF or AVIF image.');
+		throw new UploadError(415, "That file doesn't look like an image that can be read.");
+	}
+	const sentSize = { width: saved.width, height: saved.height };
 	if (Math.max(sentSize.width, sentSize.height) > LIMITS.imageSide) {
 		throw new UploadError(413, `Images can be up to ${LIMITS.imageSide} pixels on a side.`);
 	}
 	// Reckoned from the header, so one that would take too much memory to
 	// unpack is turned away before any of it is.
-	const heavy = await tooHeavy(sent);
+	const heavy = memoryWarning(saved, sent.length);
+	const estimate = memoryFor(saved, sent.length);
 	if (heavy) throw new UploadError(413, heavy);
 
 	// A map image is kept as it came. A token is a small thing on the map,
 	// and many of them share the table, so its picture is kept small.
 	let picture: { bytes: Uint8Array; width: number; height: number };
-	let extension: ImageFormat = format;
+	let extension: ImageFormat = saved.format;
 	if (kind === 'map') {
 		picture = { bytes: sent, ...sentSize };
 	} else {
 		try {
-			picture = await shrunk(sent, TOKEN_IMAGE_SIZE);
+			picture = await images.run('image.token', estimate, () => shrunk(sent, TOKEN_IMAGE_SIZE));
 			extension = 'webp';
 		} catch {
 			throw new UploadError(415, "That file doesn't look like an image that can be read.");
@@ -72,25 +79,33 @@ export async function uploadPicture(
 	// than the upload is let sit silent: it is answered now, and the picture
 	// joins the gallery when its tiles are done. See server/preparing.ts.
 	if (kind === 'map' && tileLevels(picture.width, picture.height) > 0) {
-		prepare(db, actor, kept);
-		return { ...kept, ready: false };
+		prepare(db, actor, kept, estimate);
+		return { ...kept, ready: false as const };
 	}
 
-	try {
-		await thumbOf(file);
-	} catch (err) {
-		await storage.remove(uploadKey(file));
-		console.error(`Could not prepare ${file}:`, err);
-		throw new UploadError(500, "The image couldn't be prepared. The server's output says why.");
+	// A small original still needs a successful decode before it is published.
+	// Tokens were decoded by the resize above, so their thumbnails can run
+	// in the background. The first reader shares that job.
+	if (kind === 'map') {
+		try {
+			await thumbOf(file, { ...sentSize, estimate });
+		} catch (err) {
+			await dropImages([file]);
+			console.error('Could not prepare map thumbnail', err);
+			throw new UploadError(500, "The image couldn't be prepared. The server's output says why.");
+		}
 	}
-
 	try {
-		addToGallery(db, actor, kept);
+		const item = addToGallery(db, actor, kept);
+		if (kind === 'token') {
+			void thumbOf(file, { width: kept.width, height: kept.height, estimate: 384 * 1024 ** 2 })
+				.catch((err) => console.warn('Thumbnail preparation failed', err));
+		}
 		// Whoever has the gallery or the dock open reads it again.
 		galleryChanged(actor.campaignId);
-		return { ...kept, ready: true };
+		return { ...item, ready: true as const };
 	} catch (err) {
-		await storage.remove(uploadKey(file));
+		await dropImages([file]);
 		throw err;
 	}
 }

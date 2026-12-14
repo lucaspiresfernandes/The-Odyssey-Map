@@ -7,8 +7,8 @@
 //
 // What is left out is what belongs to one table and not to the world: who
 // plays in it, which of them is let in on which secret, and the history
-// that undo works from. Tiles and thumbnails are made again when they are
-// next asked for.
+// that undo works from. Large maps start tiling after a successful import.
+// Missing pieces can still be made on demand.
 //
 // Importing never changes a campaign that is there. It makes a new one,
 // owned by whoever imports it, with ids and file names of its own, so the
@@ -36,7 +36,8 @@ import {
 } from './schema';
 import { getStorage } from './storage';
 import { tarEntries, tarStream, TarError, type TarFile } from './tar';
-import { imageSize, sniffImage, tooHeavy, uploadKey } from './tiles';
+import { memoryFor, memoryWarning, savedAs, thumbOf, uploadKey } from './tiles';
+import { tileLevels } from '../shared/tiles';
 import { IMAGE_FILE_PATTERN } from './world';
 import {
 	DEFAULT_CELL_FEET,
@@ -287,8 +288,11 @@ export async function importCampaign(
 	if (owner.isGuest) refuse('Create an account to run your own campaign.');
 	const storage = getStorage();
 	/** What each picture in the file is called here, and how big it really is. */
-	const pictures = new Map<string, { file: string; width: number; height: number }>();
+	const pictures = new Map<string, {
+		file: string; width: number; height: number; estimate: number
+	}>();
 	let manifest: Raw | null = null;
+	const listed = new Set<string>();
 
 	try {
 		const sizes = (name: string) => (name === MANIFEST ? MANIFEST_BYTES : LIMITS.imageBytes);
@@ -308,28 +312,46 @@ export async function importCampaign(
 							: undefined
 					);
 				}
+				for (const item of list(manifest.gallery, 20000)) {
+					const file = record(item).file;
+					if (typeof file === 'string') listed.add(file);
+				}
 				continue;
 			}
 			const old = entry.name.startsWith('uploads/') ? entry.name.slice('uploads/'.length) : '';
-			const listed = list(manifest.gallery, 20000).some((each) => record(each).file === old);
-			if (!IMAGE_FILE_PATTERN.test(old) || !listed || pictures.has(old)) continue;
+			if (!IMAGE_FILE_PATTERN.test(old) || !listed.has(old) || pictures.has(old)) continue;
 			// A picture is what its bytes say it is, whatever it is called.
-			const format = sniffImage(entry.bytes);
-			const size = format && (await imageSize(entry.bytes));
-			if (!format || !size) refuse(`A picture in this file can't be read: ${old}`);
+			const size = await savedAs(entry.bytes);
+			if (!size) refuse(`A picture in this file can't be read: ${old}`);
 			if (Math.max(size.width, size.height) > LIMITS.imageSide) {
 				refuse(`A picture in this file is too big: ${old}`);
 			}
-			// Its tiles are cut the first time it is looked at: better said now than found out then.
-			if (await tooHeavy(entry.bytes)) {
+			if (memoryWarning(size, entry.bytes.length)) {
 				refuse(`A picture in this file would take too much memory to prepare: ${old}`);
 			}
-			const file = newImageFile(format);
+			const file = newImageFile(size.format);
 			await storage.put(uploadKey(file), entry.bytes);
-			pictures.set(old, { file, ...size });
+			pictures.set(old, {
+				file, width: size.width, height: size.height, estimate: memoryFor(size, entry.bytes.length)
+			});
 		}
 		if (!manifest) refuse();
-		return build(db, owner, manifest, pictures);
+		const campaign = build(db, owner, manifest, pictures);
+		// Feed only two at a time so requests at the table can get a turn.
+		// thumbOf joins the same tile build as a first visit to a large map.
+		const pending = pictures.values();
+		async function warm() {
+			for (const picture of pending) {
+				if (!tileLevels(picture.width, picture.height)) continue;
+				try {
+					await thumbOf(picture.file, picture);
+				} catch (err) {
+					console.warn('Imported map preparation failed, will retry on demand', err);
+				}
+			}
+		}
+		void Promise.all([warm(), warm()]);
+		return campaign;
 	} catch (err) {
 		// Whatever was kept of a file that turned out not to be one is let go of.
 		for (const { file } of pictures.values()) await storage.remove(uploadKey(file)).catch(() => {});

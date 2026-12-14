@@ -46,26 +46,19 @@ async function sent(file: string) {
 	return { kind: 'map' as const, name: file.split('.')[0], file, width: 2400, height: 1500 };
 }
 
-test('a map image joins the gallery once its tiles are cut, one image at a time', async () => {
-	prepare(db, gm, await sent('first.png'));
-	prepare(db, gm, await sent('second.png'));
+test('a map image joins the gallery once its tiles are cut, with room for two maps', async () => {
+	const [first, second] = await Promise.all([sent('first.png'), sent('second.png')]);
+	prepare(db, gm, first);
+	prepare(db, gm, second);
 
-	// Answered at once: neither is in the gallery yet, and the second waits for the first.
+	// Answered at once: neither is in the gallery yet, and both have been scheduled.
 	expect(listGallery(db, gm)).toEqual([]);
-	await Promise.resolve();
-	expect(preparingIn(gm.campaignId).map((item) => [item.name, item.cutting])).toEqual([
-		['first', true],
-		['second', false]
-	]);
+	expect(preparingIn(gm.campaignId).map((item) => item.name)).toEqual(['first', 'second']);
 	// Only the GM is told what is on its way.
 	expect(shelves([], gm).preparing).toHaveLength(2);
 	expect(shelves([], player)).toEqual({ ok: true, items: [] });
 
-	await settled('first.png');
-	expect(listGallery(db, gm).map((item) => item.name)).toEqual(['first']);
-	expect(preparingIn(gm.campaignId).map((item) => item.name)).toEqual(['second']);
-
-	await settled('second.png');
+	await Promise.all([settled('first.png'), settled('second.png')]);
 	expect(listGallery(db, gm).map((item) => item.name)).toEqual(['first', 'second']);
 	expect(preparingIn(gm.campaignId)).toEqual([]);
 	expect(existsSync(join(dataDir, 'tiles', 'second', 'done'))).toBe(true);

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { openDb } from './db';
 import { diskStorage, getStorage, memoryStorage, openStorage, setStorage } from './storage';
-import { dropImages, memoryFor, savedAs, shrunk, thumbOf, tilesOf, tooHeavy, uploadKey, type Saved } from './tiles';
+import { dropImages, memoryFor, readPart, savedAs, shrunk, thumbOf, tilesOf, tooHeavy, uploadKey, type Saved } from './tiles';
 import { LIMITS } from '../shared/types';
 
 // Inside the project on purpose, not in the system's temp folder: Windows
@@ -92,9 +92,11 @@ test('the memory a picture takes is reckoned from how it was saved, not how long
 
 	// The same picture, the same size of file: one can be read a strip at a time, the other not.
 	expect(memoryFor(plain, 76e6)).toBeLessThan(LIMITS.imageMemory / 2);
-	expect(memoryFor(progressive, 69e6)).toBeGreaterThan(LIMITS.imageMemory * 2);
+	expect(LIMITS.imageMemory).toBe(6 * 1024 ** 3);
+	expect(memoryFor(progressive, 69e6)).toBeGreaterThan(5 * 1024 ** 3);
+	expect(memoryFor(progressive, 69e6)).toBeLessThan(LIMITS.imageMemory);
 	expect(memoryFor(webp, 29e6)).toBeLessThan(LIMITS.imageMemory);
-	expect(memoryFor({ ...webp, format: 'avif' }, 15e6)).toBeGreaterThan(LIMITS.imageMemory);
+	expect(memoryFor({ ...webp, format: 'avif', deep: true }, 15e6)).toBeGreaterThan(LIMITS.imageMemory);
 
 	// Turned upright or seen through, it takes more, and never less for being bigger.
 	expect(memoryFor({ ...plain, turned: true }, 0)).toBeGreaterThan(memoryFor(plain, 0));
@@ -178,4 +180,33 @@ test('the database and the storage are each picked by the scheme of their addres
 	// In memory, so no file is left open for Windows to hold the folder by.
 	expect(openDb('file::memory:')).toBeDefined();
 	expect(openStorage(`file:${dataDir}`).pathOf?.('uploads/x.png')).toBe(join(uploads, 'x.png'));
+});
+
+test('warm tile reads reuse metadata and recover after the cache directory is cleared', async () => {
+	const disk = getStorage();
+	const storage = memoryStorage();
+	let reads = 0;
+	setStorage({
+		...storage,
+		async get(key) {
+			if (key.endsWith('/done')) reads++;
+			return storage.get(key);
+		}
+	});
+	try {
+		const file = 'warm.png';
+		await storage.put(uploadKey(file), await big().toBuffer());
+		const pieces = await tilesOf(file);
+		const initial = reads;
+		const key = (await tilesOf(file)).tile(0, 0, 0);
+		expect(await readPart(file, key)).toBeTruthy();
+		expect(reads).toBe(initial);
+		await storage.remove('tiles/warm');
+		expect(await readPart(file, pieces.preview)).toBeTruthy();
+		expect(reads).toBeGreaterThan(initial);
+		await dropImages([file]);
+		await expect(tilesOf(file)).rejects.toThrow();
+	} finally {
+		setStorage(disk);
+	}
 });

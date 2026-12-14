@@ -20,7 +20,6 @@
 
 	import { fly } from 'svelte/transition';
 	import {
-		LIMITS,
 		imageUrl,
 		type Encounter,
 		type EncountersResponse,
@@ -29,6 +28,7 @@
 		type PartyMember,
 		type PartyResponse
 	} from '#lib/shared/types.ts';
+	import { uploadBatch, withItem } from '#lib/client/gallery-upload.ts';
 	import { KEY, ariaKey, keyLabel } from '#lib/client/keys.ts';
 	import ToolButton from './ToolButton.svelte';
 
@@ -107,12 +107,14 @@
 	let ghost = $state.raw<{ item: Piece; x: number; y: number } | null>(null);
 	let readAt = 0;
 
+	let revision = 0;
 	async function read() {
+		const current = ++revision;
 		readAt = Date.now();
 		try {
 			const response = await fetch(`/c/${campaignId}/gallery`);
 			const result = (await response.json()) as GalleryResponse;
-			if (result.ok && result.items) items = result.items.filter((item) => item.kind === 'token');
+			if (current === revision && result.ok && result.items) items = result.items.filter((item) => item.kind === 'token');
 		} catch {
 			// The dock keeps what it had. The next look at the gallery tries again.
 		}
@@ -120,7 +122,7 @@
 
 	$effect(() => {
 		void [campaignId, stamp];
-		read();
+		if (!uploading) read();
 	});
 
 	async function readEncounters() {
@@ -170,26 +172,14 @@
 	async function upload(files: File[]) {
 		if (uploading || files.length === 0) return;
 		uploading = true;
-		for (const file of files) {
-			if (file.size > LIMITS.tokenImageBytes) {
-				const most = LIMITS.tokenImageBytes / 1024 / 1024;
-				onerror(`Token pictures can be up to ${most} MB. “${file.name}” is bigger.`);
-				continue;
-			}
-			const body = new FormData();
-			body.set('kind', 'token');
-			body.set('file', file);
-			try {
-				const response = await fetch(`/c/${campaignId}/gallery`, { method: 'POST', body });
-				const result = (await response.json()) as GalleryResponse;
-				if (!result.ok || !result.items) throw new Error(result.error);
-				items = result.items.filter((item) => item.kind === 'token');
-			} catch (err) {
-				onerror((err as Error).message || `“${file.name}” couldn't be added.`);
-			}
+		revision++;
+		try {
+			await uploadBatch(campaignId, files, 'token',
+				(item) => { items = withItem(items, item); }, () => {}, onerror);
+		} finally {
+			uploading = false;
+			if (fileInput) fileInput.value = '';
 		}
-		uploading = false;
-		if (fileInput) fileInput.value = '';
 	}
 
 	// ------------------------------------------------------------- dragging

@@ -14,7 +14,7 @@ import {
 	type Campaign
 } from './campaigns';
 import { openDb, type Db } from './db';
-import { listGallery } from './gallery';
+import { addToGallery, canLoadImage, hideInGallery, listGallery, newImageFile } from './gallery';
 import { settled } from './preparing';
 import { diskStorage, setStorage } from './storage';
 import { MCP_VERSIONS, answerMcp, faultIn, type McpAnswer, type McpTable } from './mcp';
@@ -191,6 +191,7 @@ describe('the protocol', () => {
 		expect(by('measure_distance').annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
 		expect(by('create_marker').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
 		expect(by('delete_marker').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+		expect(by('assign_region_images').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
 		// A value that can be cleared says so the way JSON Schema does.
 		const miles = (by('update_map').inputSchema.properties as Record<string, { type: unknown }>).miles;
 		expect(miles.type).toEqual(['number', 'null']);
@@ -510,6 +511,83 @@ describe('reading a campaign', () => {
 		]);
 		expect((await call('search', { query: 'dragon' })).value.found).toEqual([]);
 		expect((await call('search', { query: '   ' })).refused).toBe(true);
+	});
+});
+
+describe('private Atlas assignments', () => {
+	const picture = () => addToGallery(db, table.actor, {
+		kind: 'map', name: 'Landscape', file: newImageFile('webp'), width: 1536, height: 1024
+	});
+	async function draw(name: string, mapId = campaign.rootMapId) {
+		const made = await call('create_region', { mapId, name, points: SQUARE, closed: true });
+		return made.value.region;
+	}
+
+	test('a private batch crosses maps, preserves access, retries cleanly and undoes together', async () => {
+		const port = await draw('Port');
+		const quay = await draw('Quay', port.leadsTo);
+		await call('update_region', { id: quay.id, hidden: true, seenBy: [mira.id], description: 'Stone steps' });
+		const assignments = [port, quay].map(({ id }) => ({ id, image: picture().file }));
+		const result = await call('assign_region_images', { assignments });
+		expect(result.value.assigned).toBe(2);
+		expect(result.value.undo).toHaveLength(2);
+		expect(result.value.regions).toMatchObject(assignments.map((pair) => ({ ...pair, imageRevealed: false })));
+		expect((await call('get_map', { mapId: port.leadsTo })).value.regions[0]).toMatchObject({
+			...assignments[1], closed: true, hidden: true, seenBy: [mira.id], description: 'Stone steps'
+		});
+		const outer = getMapSnapshot(db, campaign.id, campaign.rootMapId, 'player')!;
+		expect(outer.regions[0]).toMatchObject({ image: null, imageRevealed: false, closed: true, hidden: false });
+		expect(getMapSnapshot(db, campaign.id, port.leadsTo, 'player')).toBeNull();
+		for (const { image } of assignments) expect(canLoadImage(db, campaign.id, 'player', image)).toBe(false);
+		expect((await call('assign_region_images', { assignments })).value).toMatchObject({ assigned: 0, changed: false });
+		await call('undo', { changes: result.value.undo });
+		for (const mapId of [campaign.rootMapId, port.leadsTo]) {
+			expect((await call('get_map', { mapId })).value.regions[0].image).toBeNull();
+		}
+	});
+
+	test('the original update_region fields suffice for one private assignment only', async () => {
+		const region = await draw('Port');
+		const image = picture().file;
+		const id = `atlas:${region.id}:${image}`;
+		expect((await call('update_region', { id: region.id })).refused).toBe(true);
+		expect((await call('update_region', { id, closed: false })).refused).toBe(true);
+		expect((await call('update_region', { id, imageRevealed: true })).refused).toBe(true);
+		expect((await call('update_region', { id: 'atlas:invalid' })).refused).toBe(true);
+		const applied = await call('update_region', { id });
+		expect(applied.value).toMatchObject({
+			assigned: 1, regions: [{ id: region.id, name: 'Port', image, imageRevealed: false }]
+		});
+		expect((await call('update_region', { id })).value.changed).toBe(false);
+		expect((await call('get_map', { mapId: campaign.rootMapId })).value.regions[0]).toMatchObject({
+			closed: true, image, imageRevealed: false
+		});
+	});
+
+	test('a conflict or invalid pair leaves the whole batch alone', async () => {
+		const first = await draw('Port');
+		const second = await draw('Hill');
+		const art = picture();
+		const pair = { id: first.id, image: art.file };
+		const other = { id: second.id, image: picture().file };
+		const shown = picture();
+		hideInGallery(db, table.actor, shown.id, false);
+		expect((await call('list_pictures')).value.pictures).toContainEqual(expect.objectContaining({
+			file: shown.file, hidden: false
+		}));
+		for (const invalid of [
+			pair, { ...other, image: shown.file }, { ...other, image: newImageFile('webp') },
+			{ ...other, id: 'missing' }, { ...other, imageRevealed: true }, { ...other, closed: false }
+		]) {
+			expect((await call('assign_region_images', { assignments: [pair, invalid] })).refused).toBe(true);
+		}
+		await call('update_region', other);
+		expect((await call('assign_region_images', { assignments: [pair, { ...other, image: art.file }] })).refused).toBe(true);
+		await call('update_region', { id: second.id, imageRevealed: true });
+		expect((await call('assign_region_images', { assignments: [pair, other] })).refused).toBe(true);
+		expect((await call('get_map', { mapId: campaign.rootMapId })).value.regions).toMatchObject([
+			{ image: null }, { image: other.image, imageRevealed: true }
+		]);
 	});
 });
 

@@ -288,13 +288,21 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 	// face of their character, which goes down again on the next battle map.
 	const me = typeof who === 'string' ? null : who.userId;
 	if (me !== null && kept.ownerId === me && kept.deletedAt === null) return true;
-	if (me !== null && wornByOwn(db, campaignId, me, file)) return true;
 
 	const shown = db
 		.select({ id: maps.id })
 		.from(maps)
 		.where(and(eq(maps.campaignId, campaignId), eq(maps.imageFile, file)))
 		.all();
+	// Every tile of a map asks this question. Once one use grants access
+	// there's no need to look up the other uses of the same picture.
+	const open = new Map<string, boolean>();
+	const accessible = ({ id }: { id: string }) => {
+		if (!open.has(id)) open.set(id, !isConcealed(db, id, who));
+		return open.get(id);
+	};
+	if (shown.some(accessible)) return true;
+	if (me !== null && wornByOwn(db, campaignId, me, file)) return true;
 	// The fog hides a token, not the picture it wears: that is weighed as if there were none.
 	const worn = db
 		.select({ id: tokens.mapId, hidden: tokens.hidden, seenBy: tokens.seenBy })
@@ -303,6 +311,7 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 		.where(and(eq(maps.campaignId, campaignId), eq(tokens.image, file), isNull(tokens.deletedAt)))
 		.all()
 		.filter((token) => canSeeToken(who, { ...token, x: 0, y: 0 }));
+	if (worn.some(accessible)) return true;
 	// A marker under the fog is not on the map for them yet, and neither is its picture.
 	const carried = db
 		.select({
@@ -321,6 +330,7 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 		.all()
 		// A locked one shows them only its type, and keeps its picture.
 		.filter((marker) => !marker.locked && canSeeMarker(who, marker, marker.fog));
+	if (carried.some(accessible)) return true;
 	// Artwork belongs to the region on the parent map, so closing the child doesn't hide it.
 	const illustrated = db
 		.select({ id: maps.id, fog: maps.fog, hidden: regions.hidden, seenBy: regions.seenBy, points: regions.points })
@@ -329,10 +339,5 @@ export function canLoadImage(db: Db, campaignId: string, who: Who, file: string)
 		.where(and(eq(maps.campaignId, campaignId), eq(regions.image, file), eq(regions.imageRevealed, true)))
 		.all()
 		.filter((region) => canSeeRegion(who, region, region.fog));
-	// A map someone is kept out of keeps its picture from them, and those of what is on it.
-	const open = new Map<string, boolean>();
-	return [...shown, ...worn, ...carried, ...illustrated].some((map) => {
-		if (!open.has(map.id)) open.set(map.id, !isConcealed(db, map.id, who));
-		return open.get(map.id);
-	});
+	return illustrated.some(accessible);
 }

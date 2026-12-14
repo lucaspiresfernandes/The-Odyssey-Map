@@ -7,9 +7,7 @@
 // lists what is on its way, and the picture joins the gallery when its
 // tiles are done.
 //
-// One picture is cut at a time: each may take most of the memory the server
-// allows for one (LIMITS.imageMemory), and two at once could take it all.
-//
+// The same queue budgets tiling, resizing, thumbnails and on-demand rebuilds.
 // What is on its way is kept in memory only. If the server stops meanwhile,
 // it is gone, and its upload is left in the storage unused.
 
@@ -30,8 +28,6 @@ interface Job {
 
 /** By file name, oldest first. */
 const jobs = new Map<string, Job>();
-/** The cutting, one picture after another. */
-let line: Promise<void> = Promise.resolve();
 
 /**
  * Cuts a map image already in the storage into tiles, then puts it in the
@@ -41,7 +37,8 @@ let line: Promise<void> = Promise.resolve();
 export function prepare(
 	db: Db,
 	actor: Actor,
-	picture: { kind: GalleryKind; name: string; file: string; width: number; height: number }
+	picture: { kind: GalleryKind; name: string; file: string; width: number; height: number },
+	estimate?: number
 ): void {
 	const item: PreparingItem = {
 		file: picture.file,
@@ -56,10 +53,9 @@ export function prepare(
 		await dropImages([picture.file]);
 		galleryChanged(actor.campaignId);
 	};
-	const done = line.then(async () => {
-		item.cutting = true;
+	const done = (async () => {
 		try {
-			await tilesOf(picture.file);
+			await tilesOf(picture.file, () => { item.cutting = true; }, estimate);
 			await thumbOf(picture.file);
 		} catch (err) {
 			console.error(`Could not prepare ${picture.file}:`, err);
@@ -75,9 +71,9 @@ export function prepare(
 		}
 		jobs.delete(picture.file);
 		galleryChanged(actor.campaignId);
-	});
+	})();
 	jobs.set(picture.file, { campaignId: actor.campaignId, item, done });
-	line = done.catch(() => {});
+	void done.catch((err) => console.error('Could not finish image preparation', err));
 }
 
 /** What is on its way into a campaign's gallery, oldest first: only the GM sends it. */

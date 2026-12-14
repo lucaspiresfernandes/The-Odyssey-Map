@@ -6,7 +6,7 @@
 	import { devicePixelRatio } from 'svelte/reactivity/window';
 	import type { View } from '#lib/client/mapview.ts';
 	import type { frameOf } from '#lib/shared/backdrop.ts';
-	import { tileLevelFor, tileLevels, tilesIn, type Tile } from '#lib/shared/tiles.ts';
+	import { tileLevelFor, tileLevels, tilePadding, tilesIn, type Tile } from '#lib/shared/tiles.ts';
 	import { imageUrl, type Backdrop, type MapInfo } from '#lib/shared/types.ts';
 
 	interface Props {
@@ -60,6 +60,7 @@
 	/** The tiles on screen that have finished loading. */
 	const arrived = new Set<string>();
 
+	let previous: (View & { file: string; at: number }) | undefined;
 	function retile() {
 		// Screen pixels to one pixel of the picture.
 		const k = view.k * blownUp;
@@ -69,12 +70,19 @@
 			const { file, x, y, w, h } = source;
 			// A little more than the screen, so a pan doesn't outrun them at once.
 			// Never more than the part of the picture the map shows.
-			const pad = 256;
+			const at = performance.now();
+			const last = previous?.file === file && previous.k === view.k && at - previous.at < 300
+				? previous : view;
+			const connection = (navigator as Navigator & {
+				connection?: Parameters<typeof tilePadding>[2];
+			}).connection;
+			const pad = tilePadding(view.x - last.x, view.y - last.y, connection);
+			previous = { x: view.x, y: view.y, k: view.k, file, at };
 			over = tilesIn(source.width, source.height, level, {
-				x0: Math.max(x, x + (-pad - view.x) / k),
-				y0: Math.max(y, y + (-pad - view.y) / k),
-				x1: Math.min(x + w, x + (cw + pad - view.x) / k),
-				y1: Math.min(y + h, y + (ch + pad - view.y) / k)
+				x0: Math.max(x, x + (-pad.left - view.x) / k),
+				y0: Math.max(y, y + (-pad.top - view.y) / k),
+				x1: Math.min(x + w, x + (cw + pad.right - view.x) / k),
+				y1: Math.min(y + h, y + (ch + pad.bottom - view.y) / k)
 			}).map((tile) => ({
 				...tile,
 				src: imageUrl(map.campaignId, file, `${tile.level}/${tile.x}/${tile.y}`)

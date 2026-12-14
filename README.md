@@ -366,7 +366,8 @@ What the assistant is given:
 | `measure_distance` | Measure between two spots on one map. Give `mapId` and specify each of `from` and `to` as `{"markerId":"..."}` or `{"x":0.25,"y":0.5}`. World maps need a scale and include estimated travel time. Battle maps use the grid’s diagonal rule. |
 | `search` | Maps, markers, notes and tokens by name, across the campaign |
 | `upload_picture` | Add a picture to the campaign gallery |
-| `list_pictures` | Find pictures for maps and markers and check pending uploads |
+| `list_pictures` | Find pictures for maps, markers and Atlas pages, check gallery visibility and pending uploads |
+| `assign_region_images` | Fill up to 200 empty Atlas entries with private artwork in one undoable batch |
 | `create_marker`, `update_marker`, `delete_marker` | Place a world marker, reword it, move it, hide or lock it, take it off the map |
 | `create_region`, `update_region` | Draw, rename, reshape, hide or close a region. Set its Atlas `image`, `description` and `imageRevealed` with `update_region` |
 | `update_map` | A map's name, image and scale, and on a battle map its grid |
@@ -383,6 +384,18 @@ Pass the returned `file` as `image` to `update_map` (map pictures only) or to
 `create_marker` or `update_marker` (either kind). Set `image` to `null` to clear
 a world marker's picture. Uploads start hidden in the gallery. Undoing an
 assignment leaves the picture there for reuse.
+
+For private Atlas artwork, give `assign_region_images` an `assignments` array of
+`{ "id": "<regionId>", "image": "<file>" }` pairs from `get_map` and
+`list_pictures`. Each region can appear once. The tool accepts ready pictures
+hidden in the campaign gallery. It skips an identical private assignment and
+rejects the whole batch if a region already has other artwork or a revealed
+painting. It leaves map backgrounds, captions and access unchanged. A file
+already visible elsewhere remains visible there.
+
+Clients that still list the older tools can call `update_region` with just
+`{ "id": "atlas:<regionId>:<file>" }` for one private assignment. The same
+checks apply, and that form cannot be combined with any other edit.
 
 A picture alone tells an AI little: it sees a pin, and can't say which pin. So on the
 pictures `view_map` draws, every marker and note has a number in a light box, with a
@@ -487,6 +500,34 @@ thumbnails in `data/thumbs/`. Neither folder needs a backup: whatever is missing
 again when it is next asked for.
 
 A token picture is made to fit in 512 pixels when it is added, however big it came.
+
+The gallery and token dock upload two files at a time. The server estimates
+processing memory from each image header and file size. Its queue allows two
+jobs and up to 6 GiB of estimated work in total. An image above 3 GiB runs
+alone. Sharp uses two threads per image. The same queue handles token resizing,
+thumbnails, tiles, and MCP rendering. The budget is an estimate. Leave room
+for request bodies, native library allocations, the rest of the app and OS.
+
+Importing a campaign starts preparing large maps in the background. A visitor
+who arrives during preparation shares the running job. Tile metadata stays in
+memory for up to 4,096 files. The operating system caches the tile files.
+The last 32 MCP map renderings can be reused when the view and scene match.
+Player access is checked on each image request that reaches the server.
+
+### Performance logging
+
+`bun run start` logs a JSON summary named `wayfinder.performance` once per
+active minute to standard output. Set `PERF_LOG=0` to disable it or
+`PERF_LOG=1` to turn it on during development. On the VPS, follow the service
+log with `journalctl -u odyssey -f`.
+
+The summary groups request counts, server errors and mean and maximum times
+by route template. Times cover producing the response, excluding transfer to
+the browser. Image operations report processing time separately from maximum
+queue wait and estimated memory. `live.project` measures preparing live events.
+`rssMiB` is the app process's current resident memory and `peakRssMiB` its
+high-water mark since startup. These exclude the separate WebSocket process.
+Performance records omit request URLs, campaign data and credentials.
 
 The zoom stops at twice the image's own pixels, where it would only get blurrier. For a
 map that should zoom further, enlarge the image with an upscaler such as

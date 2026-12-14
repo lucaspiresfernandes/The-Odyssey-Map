@@ -13,8 +13,9 @@ import sharp, { type OverlayOptions, type Sharp } from 'sharp';
 import { boxAround } from '../shared/backdrop';
 import { tileLevels, tilesIn } from '../shared/tiles';
 import { LIMITS, type Backdrop, type Point, type Rect } from '../shared/types';
+import { images } from './image-queue';
 import { getStorage } from './storage';
-import { tilesOf, uploadKey } from './tiles';
+import { readPart, tilesOf, uploadKey } from './tiles';
 
 /**
  * The longest side of a picture, in pixels. What reads pictures makes a
@@ -150,7 +151,10 @@ async function bytesOf(key: string): Promise<Uint8Array | null> {
  * `height` pixels. A big picture is read from its preview or its tiles,
  * whichever is just sharp enough, so it is never unpacked whole.
  */
-async function under(source: Backdrop | null, view: Rect, width: number, height: number): Promise<Buffer> {
+async function under(
+	source: Backdrop | null, view: Rect, width: number, height: number,
+	pieces: Awaited<ReturnType<typeof tilesOf>> | null
+): Promise<Buffer> {
 	const paper = () =>
 		sharp({ create: { width, height, channels: 3, background: PAPER } })
 			.raw()
@@ -176,15 +180,14 @@ async function under(source: Backdrop | null, view: Rect, width: number, height:
 	// How many pixels of the picture go into one of what is being made.
 	const shrink = (box.x1 - box.x0) / width;
 	const level = Math.max(0, Math.floor(Math.log2(shrink)));
-	if (levels === 0 || level >= levels) {
+	if (!pieces || level >= levels) {
 		// A small picture as it was uploaded, or the preview of a big one.
-		const key = levels === 0 ? uploadKey(source.file) : (await tilesOf(source.file)).preview;
+		const key = pieces ? pieces.preview : uploadKey(source.file);
 		const bytes = await bytesOf(key);
 		if (!bytes) return paper();
 		held = await unpack(sharp(bytes, { limitInputPixels: LIMITS.imageSide ** 2 }).autoOrient());
 		per = held.width / source.width;
 	} else {
-		const pieces = await tilesOf(source.file);
 		const tiles = tilesIn(source.width, source.height, level, box);
 		if (tiles.length === 0) return paper();
 		const by = 2 ** level;
@@ -193,10 +196,16 @@ async function under(source: Backdrop | null, view: Rect, width: number, height:
 		const right = Math.max(...tiles.map((tile) => tile.left + tile.width));
 		const bottom = Math.max(...tiles.map((tile) => tile.top + tile.height));
 		const laid: OverlayOptions[] = [];
-		for (const tile of tiles) {
-			const bytes = await bytesOf(pieces.tile(tile.level, tile.x, tile.y));
-			// A tile that has gone missing leaves paper where it was.
-			if (bytes) laid.push({ input: Buffer.from(bytes), left: (tile.left - left) / by, top: (tile.top - top) / by });
+		// Bound outstanding reads, preserving the original tile order.
+		for (let i = 0; i < tiles.length; i += 8) {
+			const batch = tiles.slice(i, i + 8);
+			const data = await Promise.all(batch.map((t) => bytesOf(pieces.tile(t.level, t.x, t.y))));
+			for (const [index, tile] of batch.entries()) {
+				const bytes = data[index];
+				if (bytes) laid.push({
+					input: Buffer.from(bytes), left: (tile.left - left) / by, top: (tile.top - top) / by
+				});
+			}
 		}
 		held = await unpack(
 			sharp({
@@ -460,8 +469,19 @@ function overlay(scene: Scene, view: Rect, width: number, height: number): strin
  * a JPEG, its longest side `SIDE` pixels.
  */
 export async function drawPart(scene: Scene, view: Rect): Promise<Uint8Array> {
+	// A cold map has to finish its own queued build before we take a slot.
+	const source = scene.source;
+	const pieces = source && tileLevels(source.width, source.height) > 0
+		? await tilesOf(source.file) : null;
+	// Confirm the cached level still has its directory. A rebuild must also
+	// happen outside the render slot, just like the first build.
+	if (source && pieces) await readPart(source.file, pieces.preview);
+	return images.run('image.render', 1024 ** 3, () => render(scene, view, pieces));
+}
+
+async function render(scene: Scene, view: Rect, pieces: Awaited<ReturnType<typeof tilesOf>> | null) {
 	const { width, height } = sizeOf(scene, view);
-	const ground = await under(scene.source, view, width, height);
+	const ground = await under(scene.source, view, width, height, pieces);
 	return sharp({
 		create: { width: EDGE + width, height: EDGE + height, channels: 3, background: INK }
 	})

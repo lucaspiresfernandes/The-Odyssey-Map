@@ -782,6 +782,12 @@ export interface PreparingItem {
   error: string | null;
 }
 
+/** A compact upload acknowledgement, for clients adding a batch. */
+export type GalleryAddition =
+	| { ok: true; item: GalleryItem }
+	| { ok: true; preparing: PreparingItem }
+	| { ok: false; error: string };
+
 /** What the gallery endpoints answer with. */
 export interface GalleryResponse {
   ok: boolean;
@@ -1422,7 +1428,7 @@ export const LIMITS = {
    * The most memory the server may need to unpack one picture and cut it up,
    * in bytes. A picture reckoned to need more is refused before it is unpacked.
    */
-  imageMemory: 2 * 1024 * 1024 * 1024,
+  imageMemory: 6 * 1024 ** 3,
   /** A token's picture is made small before it is kept, so this is only what may be sent. */
   tokenImageBytes: 32 * 1024 * 1024,
   /** The most token pictures one player keeps in the gallery at a time. */

@@ -450,9 +450,12 @@ async function run() {
 		const items: any[] = answer?.items ?? [];
 		return { status: response.status, item: items.find((item) => item.name === name) };
 	};
-	const spare = (await add('map', pixels, 'Sunless_Reach.png', 'Sunless Reach')).item;
+	const [spareMap, uploaded] = await Promise.all([
+		add('map', pixels, 'Sunless_Reach.png', 'Sunless Reach'),
+		add('map', pixels, 'The Reach.png', 'The Reach')
+	]);
+	const spare = spareMap.item;
 	check('a picture is named after the file it came in', !!spare);
-	const uploaded = await add('map', pixels, 'The Reach.png', 'The Reach');
 	const file: string = uploaded.item?.file;
 	check('the GM can add a large map image to the gallery', uploaded.status === 200 && !!file, `status ${uploaded.status}`);
 	check('the server measures it', uploaded.item?.width === 2400 && uploaded.item?.height === 1500);
@@ -478,8 +481,10 @@ async function run() {
 	);
 	// A token picture of their own is another matter: theirs to add, to find
 	// in the gallery, and to take out again. Nobody else at the table has it there.
-	const own = await player.request(galleryPath, { method: 'POST', body: picture('token', pixels, 'My_face.png') });
-	const ownFace = ((await own.json().catch(() => null))?.items ?? []).find((item: any) => item.name === 'My face');
+	const own = await player.request(`${galleryPath}?delta=1`, { method: 'POST', body: picture('token', pixels, 'My_face.png') });
+	const addition = await own.json();
+	const ownFace = addition.item;
+	check('incremental uploads return only the new picture', ownFace?.name === 'My face' && !addition.items);
 	const gmsShelf: any[] = (await (await gm.request(galleryPath)).json()).items;
 	check(
 		'but adds a token picture of their own, there for them and the GM',
@@ -1087,6 +1092,13 @@ async function run() {
 	const imported = await sendIn(gm, archive);
 	const copy = await imported.json();
 	check('and imports it as a new campaign of their own', imported.status === 200 && copy.ok && copy.id !== campaign);
+	const copiedShelf = await (await gm.request(`/c/${copy.id}/gallery`)).json();
+	const copiedMaps = copiedShelf.items.filter((item: { width: number }) => item.width > 2048);
+	const warm = () => copiedMaps.every((item: { file: string }) =>
+		existsSync(join(dataDir, 'tiles', item.file.split('.')[0], 'done'))
+	);
+	for (let i = 0; i < 100 && !warm(); i++) await pause(200);
+	check('an import prepares large maps before the first visit', copiedMaps.length > 0 && warm());
 	const copyPage = await (await gm.request((await gm.request(`/c/${copy.id}`)).headers.get('location') ?? '')).text();
 	check('with its maps and what is on them', copyPage.includes('End To End') && copyPage.includes('The Tomb'));
 	check('a guest imports nothing', (await sendIn(player, archive)).status === 403);
