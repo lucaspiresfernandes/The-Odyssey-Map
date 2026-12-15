@@ -232,7 +232,7 @@
 	const selectedRegionId = $derived(selectedRegion?.id ?? null);
 	$effect(() => {
 		const id = selectedRegionId;
-		if (id === null) return;
+		if (!canShape || id === null) return;
 		const timer = setTimeout(() => (settledRegionId = id), DOUBLE_TAP_MS);
 		return () => {
 			clearTimeout(timer);
@@ -398,7 +398,7 @@
 	     region is off screen or a corner of it is in hand. For a moment after
 	     the region is selected they let the pointer through, so the second
 	     click of a double click reaches the region under them. -->
-	{#if regionBar && selectedRegion && (canShape || selectedRegion.image) && tool === 'pan'}
+	{#if regionBar && canShape && selectedRegion && tool === 'pan'}
 		<div
 			class={[
 				'absolute',

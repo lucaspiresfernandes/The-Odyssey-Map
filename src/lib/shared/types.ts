@@ -132,7 +132,7 @@ export interface AtlasEntry extends Pick<Region, "id" | "mapId" | "targetMapId" 
   path: string[];
   /** The region itself is in sight of the whole table. */
   public: boolean;
-  places: Pick<Marker, "id" | "title" | "description" | "image">[];
+  places: Pick<Marker, "id" | "type" | "title" | "description" | "image">[];
 }
 
 export interface TablePicture {

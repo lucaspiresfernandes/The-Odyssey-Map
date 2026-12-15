@@ -557,7 +557,7 @@
 			recalled = true;
 		});
 	});
-	/** The region the GM has clicked. The buttons that float over it act on it. */
+	/** The GM's selected region, or a player's pending Atlas page. */
 	const selectedRegion = $derived(world.regions.find((r) => r.id === selectedRegionId) ?? null);
 	/**
 	 * A table display asked to show the invite, with `invite` in its address:
@@ -1474,8 +1474,7 @@
      or cover some again, with a round brush or a square one, or do the whole
      map at once. They stand in a palette docked in the corner of the map,
      so their tooltips come out to the left of it. -->
-<!-- A shortcut to the Atlas for everyone who can see the artwork, with
-     editing tools for the GM. -->
+<!-- The GM gets a shortcut to the Atlas alongside the region editing tools. -->
 {#snippet regionBar(region: Region, tip: 'top' | 'bottom')}
 	<div class="flex flex-col items-center gap-1">
 		<button
@@ -1490,18 +1489,16 @@
 				Add Atlas artwork
 			{/if}
 		</button>
-		{#if isGm}
-			<RegionBar
-				{region}
-				{tip}
-				onenter={enterSelected}
-				ontoggle={closeRegion}
-				onshare={shareRegion}
-				onrename={renameRegion}
-				onmove={(region) => startPlacing({ region })}
-				ondelete={(region) => (deleting = region)}
-			/>
-		{/if}
+		<RegionBar
+			{region}
+			{tip}
+			onenter={enterSelected}
+			ontoggle={closeRegion}
+			onshare={shareRegion}
+			onrename={renameRegion}
+			onmove={(region) => startPlacing({ region })}
+			ondelete={(region) => (deleting = region)}
+		/>
 	</div>
 {/snippet}
 
@@ -1601,8 +1598,12 @@
 					prompt = { kind: 'region', points };
 				}}
 				onenter={enter}
+				onatlas={(id) => {
+					discoveries?.seen(id);
+					atlas = id;
+				}}
 				onreshape={(region, points) => run({ t: 'region.update', id: region.id, points })}
-				regionBar={!display ? regionBar : undefined}
+				regionBar={isGm && !display ? regionBar : undefined}
 				onedit={(marker) => (form = { mode: 'edit', marker })}
 				onmove={(marker) => startPlacing({ move: marker })}
 				ondelete={deleteMarker}

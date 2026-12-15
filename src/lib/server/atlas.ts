@@ -1,5 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import { canEnterRegion, canSeeMarker, canSeeRegion, roleOf, type Who } from '../shared/rules';
+import { canEnterRegion, canSeeMarker, canSeeRegion, regionForEyes, roleOf, type Who } from '../shared/rules';
 import type { AtlasEntry, Point, TablePicture } from '../shared/types';
 import type { Db } from './db';
 import { maps, markers, regions } from './schema';
@@ -18,8 +18,13 @@ export function within(points: Point[], [x, y]: Point): boolean {
 	return inside;
 }
 
-/** Walk only accessible maps. Closing one leaves its own page on the shelf. */
-export function atlasFor(db: Db, campaignId: string, who: Who): AtlasEntry[] {
+/** A visible region clicked on the map can be read without revealing its artwork. */
+export function atlasFor(
+	db: Db,
+	campaignId: string,
+	who: Who,
+	clickedId: string | null = null
+): AtlasEntry[] {
 	const gm = roleOf(who) === 'gm';
 	const all = db
 		.select({ id: maps.id, name: maps.name, parentId: maps.parentId, fog: maps.fog })
@@ -38,6 +43,7 @@ export function atlasFor(db: Db, campaignId: string, who: Who): AtlasEntry[] {
 		.select({
 			id: markers.id,
 			mapId: markers.mapId,
+			type: markers.type,
 			title: markers.title,
 			description: markers.description,
 			image: markers.image,
@@ -65,10 +71,11 @@ export function atlasFor(db: Db, campaignId: string, who: Who): AtlasEntry[] {
 		const here = [...path, map.name];
 		for (const region of children.get(mapId) ?? []) {
 			if (!canSeeRegion(who, region, map.fog)) continue;
-			const { id, targetMapId, name, image, description, imageRevealed, closed } = region;
+			const { id, targetMapId, name, image, description, imageRevealed, closed } =
+				regionForEyes(who, region);
 			const visible = openToAll && canSeeRegion('player', region, map.fog);
 			const enter = canEnterRegion(who, region, map.fog);
-			if (gm || (image && imageRevealed)) {
+			if (gm || image || id === clickedId) {
 				// A landmark may be marked at both scales. Prefer its local card.
 				const local = enter ? (places.get(targetMapId) ?? []) : [];
 				const outer = (places.get(mapId) ?? []).filter(
@@ -87,8 +94,9 @@ export function atlasFor(db: Db, campaignId: string, who: Who): AtlasEntry[] {
 					closed,
 					path: here,
 					public: visible,
-					places: [...local, ...outer].map(({ id, title, description, image }) => ({
+					places: [...local, ...outer].map(({ id, type, title, description, image }) => ({
 						id,
+						type,
 						title,
 						description,
 						image,

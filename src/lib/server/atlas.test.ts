@@ -57,6 +57,10 @@ beforeEach(async () => {
 test('a private picture and caption stay out of snapshots, live patches, the Atlas and image requests', () => {
 	const { file } = picture();
 	const event = change({ image: file, description: 'Private caption' });
+	expect(atlasFor(db, gm.campaignId, 'gm')[0]).toMatchObject({
+		image: file, description: 'Private caption', imageRevealed: false
+	});
+	expect(canLoadImage(db, gm.campaignId, 'gm', file)).toBe(true);
 	const snapshot = getMapSnapshot(db, gm.campaignId, root, 'player')!;
 	expect(snapshot.regions[0]).toMatchObject({ image: null, description: '' });
 	expect(toLiveEvent(db, event, 'player')).toBeNull();
@@ -72,6 +76,30 @@ test('a private picture and caption stay out of snapshots, live patches, the Atl
 	expect(() => change({ image: newImageFile('webp') })).toThrow();
 });
 
+test('a map click opens only the requested visible region without disclosing private art or places', () => {
+	const { file } = picture();
+	change({ image: file, description: 'Private caption', closed: true });
+	draw(root, 'Other port');
+	const child = draw(door.targetMapId, 'Inside');
+	for (const [mapId, title] of [[root, 'Road'], [door.targetMapId, 'Secret street']]) {
+		perform(db, gm, { t: 'marker.create', kind: 'world', type: 'road', mapId, title, x: 0.2, y: 0.2 });
+	}
+	const clicked = (id: string) => atlasFor(db, gm.campaignId, viewerOf(player), id);
+	expect(seen()).toEqual([]);
+	expect(clicked(door.id)).toMatchObject([{
+		id: door.id, name: 'Old Port', closed: true, image: null, description: '',
+		places: [{ title: 'Road', type: 'road' }]
+	}]);
+	expect(clicked(child.id)).toEqual([]);
+	expect(load(file)).toBe(false);
+	change({ hidden: true });
+	expect(clicked(door.id)).toEqual([]);
+	change({ seenBy: [player.userId] });
+	expect(clicked(door.id)[0].image).toBeNull();
+	perform(db, gm, { t: 'map.update', id: root, fog: { on: true, clear: [] } });
+	expect(clicked(door.id)).toEqual([]);
+});
+
 test('a closed map keeps its markers, while visible landmarks on the parent map accompany the painting', () => {
 	const { file } = picture();
 	change({ image: file, description: 'Sea cliffs', closed: true, imageRevealed: true });
@@ -85,8 +113,8 @@ test('a closed map keeps its markers, while visible landmarks on the parent map 
 			y: 0.2,
 			...extra,
 		});
-	add(door.targetMapId, 'Quay');
-	add(root, 'Lighthouse');
+	add(door.targetMapId, 'Quay', { type: 'harbor' });
+	add(root, 'Lighthouse', { type: 'building' });
 	add(root, 'Distant', { x: 0.8 });
 	add(root, 'Hidden', { hidden: true });
 	add(root, 'Locked', { locked: true });
@@ -99,7 +127,10 @@ test('a closed map keeps its markers, while visible landmarks on the parent map 
 		name: door.name,
 	});
 	change({ closed: false });
-	expect(seen()[0].places.map((pin) => pin.title)).toEqual(['Quay', 'Lighthouse']);
+	expect(seen()[0].places).toMatchObject([
+		{ title: 'Quay', type: 'harbor', image: null },
+		{ title: 'Lighthouse', type: 'building', image: null }
+	]);
 	expect(getMapSnapshot(db, gm.campaignId, door.targetMapId, 'player')!.map.imageFile).toBeNull();
 });
 

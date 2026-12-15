@@ -7,7 +7,8 @@ import { viewerOf } from '#lib/server/world.ts';
 
 export const GET: RequestHandler = (event) => {
 	const { actor } = requireMemberApi(event, event.params.campaign!);
-	return Response.json(atlasFor(getDb(), actor.campaignId, viewerOf(actor)), {
+	const clickedId = event.url.searchParams.get('region');
+	return Response.json(atlasFor(getDb(), actor.campaignId, viewerOf(actor), clickedId), {
 		headers: { 'cache-control': 'no-store' },
 	});
 };

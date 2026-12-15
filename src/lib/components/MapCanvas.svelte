@@ -207,6 +207,8 @@
 		onnote: (x: number, y: number) => void;
 		ondrawn: (points: Point[]) => void;
 		onenter: (region: Region) => void;
+		/** A player's single click, after the chance to double-click has passed. */
+		onatlas: (id: string) => void;
 		onreshape: (region: Region, points: Point[]) => Promise<boolean>;
 		/**
 		 * The buttons for the region that is selected, which the map floats over
@@ -277,6 +279,7 @@
 		onnote,
 		ondrawn,
 		onenter,
+		onatlas,
 		onreshape,
 		regionBar,
 		onedit,
@@ -862,6 +865,35 @@
 		thingId: null as string | null
 	};
 
+	// Players get the Atlas instead of the GM's floating controls. Cancel on the
+	// next press, before it can turn into a double-click, a drag or a long press.
+	const atlasTarget = $derived(selectedRegion?.id);
+	$effect(() => {
+		if (canShape || !selectedRegionId) return;
+		function cancel(event?: Event) {
+			selectedRegionId = null;
+			// Only a second press can still complete the double-click.
+			if (event?.type !== 'pointerdown') lastTap.at = 0;
+		}
+		const id = atlasTarget;
+		if (!id || passive || tool !== 'pan') {
+			cancel();
+			return;
+		}
+		const controller = new AbortController();
+		for (const event of ['pointerdown', 'wheel', 'keydown', 'blur']) {
+			window.addEventListener(event, cancel, { capture: event !== 'blur', signal: controller.signal });
+		}
+		const timer = setTimeout(() => {
+			selectedRegionId = null;
+			onatlas(id);
+		}, DOUBLE_TAP_MS);
+		return () => {
+			controller.abort();
+			clearTimeout(timer);
+		};
+	});
+
 	/**
 	 * Hover follows whatever is under the mouse right now. A marker sits
 	 * above the region it stands in, so hovering one never lights the region.
@@ -1309,7 +1341,7 @@
 			onnote(point[0], point[1]);
 			return;
 		}
-		selectedRegionId = region && (canShape || (region.image && !passive)) ? region.id : null;
+		selectedRegionId = region && !passive ? region.id : null;
 		// Touch has no hover, so the first tap is what names the region.
 		if (e.pointerType !== 'mouse') hoveredRegionId = region?.id ?? null;
 		lastTap = {

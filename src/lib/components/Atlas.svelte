@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { getLive } from '#lib/client/live.svelte.ts';
-	import { imageUrl, LIMITS, type AtlasEntry, type CommandOf } from '#lib/shared/types.ts';
+	import { imageUrl, LIMITS, markerType, type AtlasEntry, type CommandOf } from '#lib/shared/types.ts';
 	import Gallery from './Gallery.svelte';
+	import MarkerGlyph from './MarkerGlyph.svelte';
 	import MarkerPicture from './MarkerPicture.svelte';
 	import Modal from './Modal.svelte';
 	import PictureViewer from './PictureViewer.svelte';
@@ -43,6 +44,7 @@
 	let editing = $state<{ image: string | null; description: string } | null>(null);
 	let picking = $state(false);
 	let expanded = $state(false);
+	let failedImage = $state<string | null>(null);
 	let placeId = $state('');
 	const entry = $derived(entries.find((item) => item.id === selected));
 	const place = $derived(entry?.places.find((item) => item.id === placeId));
@@ -60,13 +62,20 @@
 		void revision;
 		const controller = new AbortController();
 		const signal = controller.signal;
-		fetch(`/c/${campaignId}/atlas`, { signal })
+		const query = initial && !isGm ? `?region=${encodeURIComponent(initial)}` : '';
+		fetch(`/c/${campaignId}/atlas${query}`, { signal })
 			.then(async (response) => {
 				if (!response.ok) throw new Error();
 				const result: AtlasEntry[] = await response.json();
 				if (signal.aborted) return;
 				entries = result;
 				if (!entry) {
+					// A region hidden while the player was opening it must not
+					// silently send them to an unrelated landscape.
+					if (initial && selected === initial && !isGm) {
+						onclose();
+						return;
+					}
 					choose(
 						result.find((item) => item.targetMapId === here) ??
 							result.find((item) => item.mapId === here && item.image) ??
@@ -87,6 +96,7 @@
 
 	function choose(next?: AtlasEntry) {
 		selected = next?.id ?? '';
+		failedImage = null;
 		placeId = '';
 		expanded = false;
 		editing = null;
@@ -195,17 +205,20 @@
 				]}
 				aria-live="polite"
 			>
-				{#if current.image}
+				{#if current.image && current.image !== failedImage}
 					<button
-						class="group absolute inset-0 -z-10 cursor-zoom-in"
+						class="group absolute inset-0 cursor-zoom-in"
 						aria-label="Expand picture of {current.name}"
 						onclick={() => (expanded = true)}
 					>
-						<img
-							class="size-full object-cover"
-							src={imageUrl(campaignId, current.image)}
-							alt={current.name}
-						/>
+						{#key current.image}
+							<img
+								class="size-full object-cover"
+								src={imageUrl(campaignId, current.image)}
+								alt={current.name}
+								onerror={() => (failedImage = current.image)}
+							/>
+						{/key}
 						<span class="absolute inset-0 bg-linear-to-t from-black/95 via-black/25 to-transparent"
 						></span>
 						<span
@@ -215,7 +228,7 @@
 						</span>
 					</button>
 				{/if}
-				<div class="pointer-events-none w-full p-5 text-shadow-map sm:p-8">
+				<div class="pointer-events-none relative w-full p-5 text-shadow-map sm:p-8">
 					<p class="text-xs font-semibold tracking-[.15em] text-[#f2cd87] uppercase wrap-anywhere">
 						{current.path.join(' › ')}
 					</p>
@@ -229,9 +242,18 @@
 							{current.description}
 						</p>
 					{/if}
-					{#if !current.image}<p class="mt-2 text-sm text-muted">
+					{#if !current.image && isGm}
+						<p class="mt-2 text-sm text-muted">
 							Choose a landscape from your gallery to illustrate this region.
-						</p>{/if}
+						</p>
+					{:else if current.image && current.image === failedImage}
+						<div class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+							<span role="status">Artwork assigned, but the picture couldn’t load.</span>
+							<button class="btn btn-sm pointer-events-auto" onclick={() => (failedImage = null)}>
+								Retry picture
+							</button>
+						</div>
+					{/if}
 				</div>
 			</section>
 			<div class="flex flex-wrap items-center gap-2 border-b p-4 text-sm">
@@ -312,11 +334,14 @@
 										loading="lazy"
 									/>
 								{:else}
+									{@const type = markerType(pin.type)}
 									<span
-										class="grid h-12 w-16 shrink-0 place-items-center rounded bg-night font-serif text-xl text-accent"
-										aria-hidden="true"
+										class="grid h-12 w-16 shrink-0 place-items-center rounded bg-night"
+										style:color={type.color}
+										title={type.label}
 									>
-										◇
+										<MarkerGlyph type={type.id} size={26} />
+										<span class="sr-only">{type.label}</span>
 									</span>
 								{/if}
 								<span class="wrap-anywhere">{pin.title}</span>

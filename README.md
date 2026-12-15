@@ -136,15 +136,18 @@ be made again is the database, `data/odyssey.db`, and the pictures as they were 
 ### Atlas
 
 Open **Atlas** in the map header to browse the campaign by landscape. Use the
-arrows or pick a region by name. Select a region on the map to open its page
-directly. Double-clicking still enters the map behind it. **Back to map**
-returns to the same view. **View region map** travels to the selected place.
+arrows or pick a region by name. Players can also click or tap a visible
+region once to open its Atlas page. Wayfinder waits 400 ms for a second
+click or tap, which enters the region's map if it's open. The GM's first
+click still brings up the editing controls and Atlas shortcut.
+**Back to map** returns to the same view. **View region map** travels to the selected place.
 
 As GM, choose **Add artwork**, pick or upload a picture in the gallery, and
 write an optional caption. A new or replacement picture starts private.
 **Reveal artwork** shares the painting and caption with everyone who can see
-the region, even if its map is closed. **Hide artwork** takes the page out of
-their Atlas. Neither action changes the map image, the gallery listing or
+the region, even if its map is closed. **Hide artwork** removes it from
+Atlas browsing. Clicking the region still shows its name and any places
+the player can see. Neither action changes the map image, the gallery listing or
 access to the map. A file used elsewhere can still be visible there.
 
 The page includes landmarks inside the outline and, for those who can enter,
@@ -804,6 +807,7 @@ always a world map.
 | Click a marker | Pin its card, with edit, move and delete if it's yours to change |
 | The funnel in the bar under a world map | Choose which types of marker you see. It changes your view only |
 | Double-click a region | Step into its map |
+| Click or tap a region, as a player | Open its Atlas page after the double-click interval |
 | Click a region, as the GM | Select it: the buttons that float over it enter, close or open, hide or reveal, share, rename and delete it |
 | Double-click a bare spot | Start a note there, on a world map. The GM's is a world marker |
 | Drag with a fog tool in hand, as the GM | Paint the fog away with the brush, round or square, or back again, on either kind of map |

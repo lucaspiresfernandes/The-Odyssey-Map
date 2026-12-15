@@ -58,6 +58,7 @@
 	{@const lit = litRegionId === region.id}
 	{@const shut = shutOf(region)}
 	{@const open = canShape || !region.closed}
+	{@const atlas = !canShape && !passive}
 	<div
 		class={[
 			'pointer-events-none absolute w-max -translate-1/2 scale-(--inv) text-center text-shadow-map',
@@ -95,7 +96,11 @@
 				class="absolute top-[calc(100%+2px)] left-1/2 -translate-x-1/2 text-xs whitespace-nowrap text-[#e4dcc6]"
 			>
 				{#if shut}
-					<span class="font-semibold text-[#f2c14e]">{shut}{lit && open ? ' ·' : ''}</span>
+					<span class="font-semibold text-[#f2c14e]">{shut}{lit && (open || atlas) ? ' ·' : ''}</span>
+				{/if}
+				{#if lit && atlas}
+					<span class="touch:hidden">Click for Atlas</span>
+					<span class="hidden touch:inline">Tap for Atlas</span>{open ? ' ·' : ''}
 				{/if}
 				{#if lit && open}
 					{#if region.kind === 'battle'}Battle map ·{/if}

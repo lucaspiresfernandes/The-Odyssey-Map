@@ -896,6 +896,11 @@ async function run() {
 	const moor = portrait.body.events.find((event: any) => event.patch.region).patch.region;
 	const illustrate = (changes: object) => gm.command(campaign, { t: 'region.update', id: moor.id, ...changes });
 	await illustrate({ image: lich.file, description: 'Above the clouds' });
+	const clickedMoor = async () => (await (await player.request(`${atlasPath}?region=${moor.id}`)).json())
+		.find((entry: any) => entry.id === moor.id);
+	const privatePage = await clickedMoor();
+	check('a player can open a visible region from the map without receiving its private picture or caption',
+		privatePage?.name === 'High Moor' && privatePage.closed && privatePage.image === null && privatePage.description === '');
 	check('unrevealed Atlas art stays with the GM',
 		JSON.stringify(await atlas(gm)).includes(lich.file) && !JSON.stringify(await atlas(player)).includes(lich.file) &&
 		(await present(gm, moor.id)).status === 409 && (await player.request(lichPath)).status === 404);
@@ -922,6 +927,7 @@ async function run() {
 	await present(gm, moor.id);
 	await illustrate({ hidden: true });
 	await pause(150);
+	check('a direct Atlas request cannot reveal a hidden region', !(await clickedMoor()));
 	check('hiding the region ends the presentation and revokes the file',
 		lastPicture() === null && (await player.request(lichPath)).status === 404 && (await present(gm, moor.id)).status === 409);
 	await gm.command(campaign, { t: 'region.delete', id: moor.id });
